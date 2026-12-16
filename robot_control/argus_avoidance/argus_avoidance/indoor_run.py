@@ -52,7 +52,8 @@ def send_wheels(client, sample, left, right, clock, link=None):
     A failure is tolerated only when skipping it cannot change what the robot
     does. All of these must hold:
 
-    * it is a transport failure (503: no reply, serial error, queue expiry),
+    * it is a transport failure (503: serial error or queue expiry; a full
+      0.25 s no-reply timeout almost never fits the lease window at 10 Hz),
       not a rejection such as 400 (bad command) or 409 (session ended);
     * it is a repeat of the command the ESP32 is already executing, so the
       wheels keep doing exactly what the controller asked for;
@@ -236,9 +237,10 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             raise Lost("Interrupted")
                         if clock()-start >= seconds or clock()-sweep.started > .32:
                             raise Lost("Start expired")
+                        arm_sent = clock()  # the ESP32 lease starts when it accepts the arm
                         client.arm(expected_epoch=epoch)
                         armed = True
-                        link = dict(confirmed_sent=clock(), failed=False, last=(0, 0))
+                        link = dict(confirmed_sent=arm_sent, failed=False, last=(0, 0))
                 if armed:
                     if max(abs(left), abs(right)) > 12:
                         raise Lost("Command exceeds indoor cap")
