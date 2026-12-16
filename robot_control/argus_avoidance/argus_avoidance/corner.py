@@ -6,6 +6,7 @@ The body frame origin is the drive axle midpoint, x forward and y left.
 """
 from dataclasses import dataclass
 import math
+import time
 
 import cv2
 import numpy as np
@@ -94,6 +95,8 @@ INTERCEPT = .60
 START_SIDE_MAX = .465  # at most 28 cm between the tire and tracked wall
 START_AWAY_MAX = math.radians(15)
 STRAIGHTEN_TIMEOUT = 7.
+TURN_TIMEOUT_S = 23.
+PHASE_ELAPSED_FACTOR = 3
 # Follow approach shaping: desired heading offset per metre of gap error,
 # capped so a far start never commands a steep nose-in approach. Tuned
 # against the laggy hardware plant, not just the ideal test plant: the
@@ -236,8 +239,18 @@ class CornerRoom(Room):
         self.backout_origin = None
         self.backout_start = None
 
+        self._command_at = None
+        self._data_hold_since = None
+        self._phase_held = 0.
+        self._held_before_backout = 0.
+
     def scan_paused(self):
-        # A partial sweep has already caused a zero output in the runner.
+        # The runner has already requested zero, but supplies no partial
+        # sweep timestamp. Charge the preceding command up to that stop,
+        # using only a monotonic duration to place it on the scan clock.
+        # Repeated gaps must not restart an existing hold.
+        if self._command_at is not None and self._data_hold_since is None:
+            self._data_hold_since = self.last + (time.monotonic() - self._command_at)
         self.confirm = 0
         self.close_confirm = 0
         self.wall_lost = 0
@@ -250,6 +263,40 @@ class CornerRoom(Room):
         # quietly gain a fresh distance/time budget on resume.
         self._recover = 2
         self.finish_origin = None
+
+    def _data_hold(self, reason):
+        # Only missing data suspends a budget. Suspected obstacles, floor
+        # breaches and blocked rear checks still count while stopped.
+        self._data_hold_since = self.last
+        return 0, 0, reason
+
+    def _check_phase_time(self):
+        # Close the previous hold before *any* early return, even if this
+        # scan also requests zero. self.last may have been re-keyed after
+        # a long gap; the phase start and hold survive that reset.
+        if self._data_hold_since is not None:
+            self._phase_held += max(0., self.last - self._data_hold_since)
+            self._data_hold_since = None
+
+        if self.phase == "Straighten":
+            start, budget = self.straighten_start, STRAIGHTEN_TIMEOUT
+            reason = "Start alignment timed out"
+        elif self.phase == "Pivot":
+            start, budget = self.turn_start, TURN_TIMEOUT_S
+            reason = "Corner turn not converging"
+        elif self.phase == "Recover":
+            start, budget = self.recover_start, RECOVER_TIMEOUT_S
+            reason = "Recovery timed out"
+            if (self.recover_mode == "reverse" and
+                    self.last - self.backout_start > PHASE_ELAPSED_FACTOR * BACKOUT_TIMEOUT_S):
+                raise Lost("Back-out data hold limit exceeded")
+        else:
+            return
+        elapsed = self.last - start
+        if elapsed - self._phase_held > budget:
+            raise Lost(reason)
+        if elapsed > PHASE_ELAPSED_FACTOR * budget:
+            raise Lost(self.phase + " data hold limit exceeded")
 
     def telemetry(self):
         return dict(phase=self.phase, tire_gap_mm=(
@@ -359,8 +406,6 @@ class CornerRoom(Room):
                     # in _command decides; see there). Resetting the count
                     # lets the caller hold still instead of ending the run;
                     # the recovery timeout bounds a rear-blocked hold.
-                    if self.last - self.recover_start > RECOVER_TIMEOUT_S:
-                        raise Lost("Recovery timed out")
                     self.hazard_confirm = 0
                     self._enter_backout()
                     return False
@@ -396,6 +441,7 @@ class CornerRoom(Room):
         self.recover_attempts += 1
         self.phase = "Recover"
         self.recover_start = self.last
+        self._phase_held = 0.
         self.recover_good = 0
         self.recover_mode = "arc"
         self.backout_origin = None
@@ -409,6 +455,7 @@ class CornerRoom(Room):
         self.recover_mode = "reverse"
         self.backout_origin = self.pose[:2].copy()
         self.backout_start = self.last
+        self._held_before_backout = self._phase_held
         self.recover_good = 0
 
     def _rear_blocked(self, wall):
@@ -439,7 +486,8 @@ class CornerRoom(Room):
         Acquire; _command only calls this with a fresh wall fit, so
         Acquire's placement gates still vet the result before Follow.
         """
-        if (self.last - self.backout_start > BACKOUT_TIMEOUT_S
+        held = self._phase_held - self._held_before_backout
+        if (self.last - self.backout_start - held > BACKOUT_TIMEOUT_S
                 or np.linalg.norm(self.pose[:2] - self.backout_origin) >= BACKOUT_MAX_DIST):
             self.phase = "Acquire"
             self.recover_mode = None
@@ -460,8 +508,6 @@ class CornerRoom(Room):
         # stops; a persistent hazard routes to the back-out fallback in
         # _command instead of raising here), and the floor is clear by
         # construction (we only arrive here on a clean side fit).
-        if self.last - self.recover_start > RECOVER_TIMEOUT_S:
-            raise Lost("Recovery timed out")
         gap = side.distance - TIRE_REACH
         if gap >= RECOVER_TARGET_GAP and abs(side.angle) < .09:
             self.recover_good += 1
@@ -513,7 +559,7 @@ class CornerRoom(Room):
 
     def _pivot(self):
         delta = self.angle_goal - self.pose[2]
-        if self.last - self.turn_start > 23 or delta > .075:
+        if delta > .075:
             raise Lost("Corner turn not converging")
         self._check_exit(delta)
         if delta < -.018:
@@ -529,7 +575,9 @@ class CornerRoom(Room):
         if self.finished:
             return 0, 0, "Corner complete"
         try:
+            self._check_phase_time()
             result = self._command()
+            self._command_at = time.monotonic()
             if self.phase in ("Approach", "Check exit") and self.front is None:
                 # A pause before fitting the front breaks the clear-scan streak.
                 self.confirm = 0
@@ -550,7 +598,7 @@ class CornerRoom(Room):
             raise Lost("Return inside tire reserve")
         if self._recover:
             self._recover -= 1
-            return 0, 0, "Confirm fresh scans"
+            return self._data_hold("Confirm fresh scans")
         if self.phase == "Pivot":
             return self._pivot()
         side = self._side()
@@ -561,13 +609,11 @@ class CornerRoom(Room):
             self.wall_lost += 1
             if self.wall_lost >= WALL_LOSS_CONFIRM_SCANS:
                 raise Lost("No continuous left wall")
-            return 0, 0, "Confirming wall"
+            return self._data_hold("Confirming wall")
         if side is False:
             if self.phase == "Recover":
                 # Still inside the reserve: pause (never raise) and let
                 # clean scans drive out. The timeout is the bound.
-                if self.last - self.recover_start > RECOVER_TIMEOUT_S:
-                    raise Lost("Recovery timed out")
                 return 0, 0, "Recover"
             # Fitted wall breaches the tire-reserve floor this scan. Hold
             # still and re-check; if it persists, the robot is parked inside
@@ -590,10 +636,7 @@ class CornerRoom(Room):
             # _backout_command's rear envelope and budgets do. The wall
             # fit above (side) still had to pass, including its tracked
             # plane continuity and floor checks. The overall recovery
-            # timeout still bounds a stalled leg (no measured motion
-            # spends neither budget): past it, stop instead of holding.
-            if self.last - self.recover_start > RECOVER_TIMEOUT_S:
-                raise Lost("Recovery timed out")
+            # timeout in _check_phase_time still bounds a stalled leg.
             return self._backout_command(side)
         if not self._forward_clear(side):
             # Debounced hazard: hold still this scan. A persistent hazard
@@ -610,7 +653,7 @@ class CornerRoom(Room):
         if self.phase == "Recover" and self.recover_mode == "arc":
             # The arc may only drive forward on a scan where the forward
             # corridor is clear; a hazard here already returned above.
-            # _recover_command re-checks the timeout and healthy gap.
+            # _recover_command checks for a healthy gap.
             return self._recover_command(side)
         if self.phase in ("Acquire", "Straighten", "Follow", "Approach", "Ease out", "Check exit"):
             self.front = front_wall(self.points, side)
@@ -642,9 +685,8 @@ class CornerRoom(Room):
                 else:
                     self.phase = "Straighten"
                     self.straighten_start = self.last
+                    self._phase_held = 0.
             if self.phase == "Straighten":
-                if self.last - self.straighten_start > STRAIGHTEN_TIMEOUT:
-                    raise Lost("Start alignment timed out")
                 if side.angle > .055:
                     return 4, 10, "Straightening along left wall"
                 self.phase = "Acquire"
@@ -711,6 +753,7 @@ class CornerRoom(Room):
                         self.phase = "Pivot"
                         self.angle_goal = self.pose[2] + right + self.exit_angle
                         self.turn_start = self.last
+                        self._phase_held = 0.
                         self.right_heading = self.pose[2] + right
                     return 0, 0, "Check right exit"
                 self.exit_holds = 0
