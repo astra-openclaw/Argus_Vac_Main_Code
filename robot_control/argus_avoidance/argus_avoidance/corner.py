@@ -244,13 +244,14 @@ class CornerRoom(Room):
         self._phase_held = 0.
         self._held_before_backout = 0.
 
-    def scan_paused(self):
-        # The runner has already requested zero, but supplies no partial
-        # sweep timestamp. Charge the preceding command up to that stop,
-        # using only a monotonic duration to place it on the scan clock.
+    def scan_paused(self, at=None):
+        # The runner has already requested zero. ``at`` is the partial
+        # sweep's receive time (same clock as self.last); without it, place
+        # the stop using a monotonic duration since the last command.
         # Repeated gaps must not restart an existing hold.
         if self._command_at is not None and self._data_hold_since is None:
-            self._data_hold_since = self.last + (time.monotonic() - self._command_at)
+            self._data_hold_since = (at if at is not None else
+                                     self.last + (time.monotonic() - self._command_at))
         self.confirm = 0
         self.close_confirm = 0
         self.wall_lost = 0

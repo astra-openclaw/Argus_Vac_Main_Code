@@ -136,7 +136,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     if armed:
                         send_wheels(client, sample, 0, 0, clock, link)
                     if hasattr(room, "scan_paused"):
-                        room.scan_paused()
+                        room.scan_paused(scan.received_at)
                     gaps += 1
                     if gap_started is None:
                         gap_started = now
