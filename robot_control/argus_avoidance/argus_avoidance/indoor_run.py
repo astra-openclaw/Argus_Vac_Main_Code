@@ -32,30 +32,47 @@ def save_diagnostics(folder, samples, pose, reason, gap, preview):
 # mapped or treated as clear; the 1.5 s / 16-sweep limit still applies.
 MAX_PAUSE_MISSING = 6
 
-# One lost or late drive reply is tolerated only while the ESP32's 350 ms
-# motor lease would still be valid. The ESP32 stops the wheels by itself if
-# no command arrives, so skipping one reply never extends motion.
-DRIVE_GRACE_S = .25
+# The ESP32 drops an automatic session if no drive command is accepted for
+# this long (DriveControl::TimeoutMs) and stops the wheels by itself.
+ESP32_LEASE_S = .35
+
+# While armed, if the wheels have been held at zero this long and at least a
+# quarter of the sweeps in that time were incomplete, end the run with a LiDAR
+# fault instead of waiting silently for the time limit.
+STARVED_S = 3.
+STARVED_GAP_FRACTION = .25
 
 
 def send_wheels(client, sample, left, right, clock, link=None):
     """Send one wheel command. Returns False for a single tolerated failure.
 
-    ``link`` tracks the last acknowledged command. The failed command is never
-    re-sent; the next control cycle sends a fresh command with a new sequence
-    number. A rejected session (409), a second failure in a row, a failure
-    outside the lease window, or a failed slow-down (a zero command after
-    motion) still ends the run.
+    A failure is tolerated only when skipping it cannot change what the robot
+    does. All of these must hold:
+
+    * it is a transport failure (503: no reply, serial error, queue expiry),
+      not a rejection such as 400 (bad command) or 409 (session ended);
+    * it is a repeat of the command the ESP32 is already executing, so the
+      wheels keep doing exactly what the controller asked for;
+    * when the failure is known, the lease started by the last confirmed
+      command is certainly still running (measured from when that command
+      was *sent*, the earliest the ESP32 could have accepted it);
+    * the previous command did not also fail.
+
+    The failed command is never re-sent; the next cycle sends a fresh one with
+    a new sequence number. If the lease ran out meanwhile, that command gets
+    409 and the run ends.
     """
     sample["requested"] = [left, right]
     sent = clock()
     try:
         client.drive(left, right)
     except ControlError as error:
+        failed_at = clock()
         sample["drive_error"] = str(error)
-        tolerable = (link is not None and error.status != 409 and not link["failed"]
-                     and sent - link["acked"] <= DRIVE_GRACE_S
-                     and ((left, right) != (0, 0) or link["last"] == (0, 0)))
+        sample["drive_status"] = error.status
+        tolerable = (link is not None and error.status == 503 and not link["failed"]
+                     and (left, right) == link["last"]
+                     and failed_at - link["confirmed_sent"] < ESP32_LEASE_S)
         if not tolerable:
             raise
         link["failed"] = True
@@ -63,7 +80,7 @@ def send_wheels(client, sample, left, right, clock, link=None):
         return False
     sample["ack_ms"] = round(1000*(clock()-sent), 1)
     if link is not None:
-        link.update(acked=clock(), failed=False, last=(left, right))
+        link.update(confirmed_sent=sent, failed=False, last=(left, right))
     return True
 
 
@@ -76,6 +93,17 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
     gap_started = None
     gap = None
     link = None
+    still_since = None  # last nonzero command while armed
+    window = dict(sweeps=0, gaps=0)  # sweeps since then, and how many were incomplete
+
+    def check_starved(now):
+        # Intermittent gaps can keep resetting the 1.5 s pause limit and the
+        # controller's fresh-scan confirmation, so the robot never moves and
+        # the run used to end as a normal "Time limit". Report it instead.
+        if (still_since is not None and now - still_since > STARVED_S and window["gaps"]
+                and window["gaps"] >= STARVED_GAP_FRACTION * window["sweeps"]):
+            raise Lost(f"LiDAR gaps kept the robot stopped "
+                       f"({window['gaps']} of {window['sweeps']} sweeps incomplete)")
     armed = False
     previous = None
     baseline = None
@@ -128,6 +156,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     moving_since = None
                 sample = dict(sweep=sweep, t=now-start, age_ms=round(1000*(now-sweep.started), 1))
                 samples.append(sample)
+                window["sweeps"] += 1
                 scan = sweep.scan(*pose)
                 missing = [i for i, r in enumerate(scan.ranges) if math.isnan(r)]
                 if len(scan.ranges) == 72 and 1 <= len(missing) <= MAX_PAUSE_MISSING and all(
@@ -148,6 +177,9 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     emit(record)
                     if gaps > 15 or now-gap_started > 1.5:
                         raise Lost("Incomplete scans persisted while stopped")
+                    window["gaps"] += 1
+                    if armed:
+                        check_starved(now)
                     continue
                 if gaps and room.last is not None and scan.received_at-room.last > .35:
                     # Wheels were held at zero. Start a fresh registration
@@ -200,7 +232,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             raise Lost("Start expired")
                         client.arm(expected_epoch=epoch)
                         armed = True
-                        link = dict(acked=clock(), failed=False, last=(0, 0))
+                        link = dict(confirmed_sent=clock(), failed=False, last=(0, 0))
                 if armed:
                     if max(abs(left), abs(right)) > 12:
                         raise Lost("Command exceeds indoor cap")
@@ -212,6 +244,11 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             break
                         raise Lost("Command expired")
                     send_wheels(client, sample, left, right, clock, link)
+                    if left or right:
+                        still_since = now
+                        window.update(sweeps=0, gaps=0)
+                    else:
+                        check_starved(now)
                     if left or right:
                         moving_since = now
                     if min(left, right) <= 0:

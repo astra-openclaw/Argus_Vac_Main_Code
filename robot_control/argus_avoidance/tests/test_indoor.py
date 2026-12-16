@@ -278,18 +278,68 @@ class IndoorTests(unittest.TestCase):
                 self.assertEqual(result, 1)
                 client.stop.assert_called_once()
 
-    def test_failed_slow_down_after_motion_still_stops(self):
+    def test_only_a_repeated_command_lost_in_transport_is_skipped(self):
         from argus_avoidance.indoor_run import send_wheels
         from argus_avoidance.follow import ControlError
-        client = Mock()
-        client.drive.side_effect = ControlError("lost")
-        link = dict(acked=0., failed=False, last=(12, 12))
-        with self.assertRaises(ControlError):
-            send_wheels(client, {}, 0, 0, lambda: .1, link)
-        link = dict(acked=0., failed=False, last=(0, 0))
-        self.assertFalse(send_wheels(client, {}, 12, 12, lambda: .1, link))
-        with self.assertRaises(ControlError):  # outside the lease window
-            send_wheels(client, {}, 12, 12, lambda: .4, dict(acked=0., failed=False, last=(0, 0)))
+
+        def attempt(wheels, status=503, last=(12, 12), sent_at=.1, fails_at=None):
+            clock = iter([sent_at, sent_at if fails_at is None else fails_at])
+            client = Mock()
+            client.drive.side_effect = ControlError("lost", status)
+            link = dict(confirmed_sent=0., failed=False, last=last)
+            return send_wheels(client, {}, *wheels, lambda: next(clock), link)
+
+        # Skipped: the ESP32 keeps running exactly the requested command.
+        self.assertFalse(attempt((12, 12)))
+        refused = {
+            "slow-down after motion": dict(wheels=(0, 0)),
+            "direction change": dict(wheels=(12, -12)),
+            "speed change": dict(wheels=(4, 10)),
+            "400 rejection": dict(wheels=(12, 12), status=400),
+            "409 session ended": dict(wheels=(12, 12), status=409),
+            # Codex case 1: sent inside the lease but the failure is only
+            # known after it, so the lease may already have run out.
+            "failure known after the lease": dict(wheels=(12, 12), sent_at=.2, fails_at=.5),
+        }
+        for name, case in refused.items():
+            with self.subTest(name), self.assertRaises(ControlError):
+                attempt(**case)
+
+    def test_intermittent_gaps_that_prevent_motion_are_reported(self):
+        # Codex/6.3 case 3, corner runner: sector 22 missing every third sweep
+        # used to give three moves, then zeros until a normal "Time limit".
+        from argus_avoidance.corner import CornerRoom
+        try:
+            from test_corner import sweep, POSE
+        except ImportError:
+            from tests.test_corner import sweep, POSE
+
+        class Gappy:
+            i = 0
+
+            @property
+            def latest(self):
+                gap = self.i >= 7 and (self.i - 7) % 3 == 0
+                s = sweep(self.i, change=(22, math.nan) if gap else None)
+                self.i += 1
+                return s
+
+        reader, client = Gappy(), Mock()
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)/"run"
+            code = run(reader, CornerRoom(), 8, POSE, out, client, 23,
+                       clock=lambda: reader.i*.1+.0001, emit=lambda _: None)
+            reason = (out/"end.txt").read_text().strip()
+        self.assertEqual(code, 1)
+        self.assertTrue(reason.startswith("LiDAR gaps kept the robot stopped"), reason)
+        client.stop.assert_called_once()
+
+    def test_occasional_gaps_while_moving_are_not_reported(self):
+        reader, client = Reader(), Mock()
+        reader.gaps = set(range(5, 60, 9))
+        with patch.object(CoverageRoom, "command", return_value=(12, 12, "Perimeter")), \
+                patch("argus_avoidance.indoor_run.math.hypot", return_value=1.):
+            self.assertEqual(self.trial(reader, client, seconds=5), (0, "Time limit"))
 
     def test_backward_travel_stops_forward_drive(self):
         reader, client = Reader(), Mock()
