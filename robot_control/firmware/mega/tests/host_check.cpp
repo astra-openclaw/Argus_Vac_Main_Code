@@ -26,9 +26,15 @@ int main() {
   assert(linkActive && leftTarget == 350);
   feed("\nS\n");
   assert(!linkActive);
+  // Legacy letters drive only from USB. From the ESP32 link they are ignored,
+  // so a frame that lost its 'M' cannot become a 50% drive command.
   feed("F");
+  assert(!linkActive);
+  feed(":12,12\n");
+  assert(!linkActive && leftTarget == 0 && rightTarget == 0);
+  handleInput(usbParser, 'F');
   assert(linkActive);
   feed("X");
   assert(!linkActive);
-  puts("PASS Mega: valid commands, malformed frames, overflows, recovery and Stop");
+  puts("PASS Mega: valid commands, malformed frames, overflows, recovery, Stop and USB-only legacy letters");
 }

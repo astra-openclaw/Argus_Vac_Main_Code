@@ -480,14 +480,24 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && (manualSession || followToken)) operatorStop();
 });
 
-setInterval(async () => {
+let heartbeatMisses = 0;
+async function sendHeartbeat() {
   if (!followToken || document.hidden) return;
   const sentToken = followToken;
   try {
     const reply = await post("/follow/heartbeat", {session: sentToken});
-    if (!reply.ok && followToken === sentToken) followToken = "";
-  } catch (error) { if (followToken === sentToken) followToken = ""; }
-}, 400);
+    if (followToken !== sentToken) return;
+    // A refusal means the robot ended this run; stop sending.
+    if (!reply.ok) { followToken = ""; return; }
+    heartbeatMisses = 0;
+  } catch (error) {
+    // One dropped Wi-Fi request is not a lost run. Keep sending: the ESP32
+    // still stops the robot by itself if no heartbeat arrives for 1 s.
+    if (followToken === sentToken && ++heartbeatMisses >= 2)
+      modeLabel.textContent = "Weak Wi-Fi to the robot. Stay close; it stops by itself if the link drops";
+  }
+}
+setInterval(sendHeartbeat, 400);
 
 // A manual page refreshes only its own valid manual session.
 setInterval(sendDrive, 100);

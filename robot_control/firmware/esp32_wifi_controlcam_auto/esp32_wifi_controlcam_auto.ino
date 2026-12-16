@@ -84,6 +84,9 @@ PhoneStart phoneStart;
 LidarMap lidarMap;
 uint32_t bootId = 0;
 int resetReason = 0;
+// Longest gap between loop() passes since boot. If this approaches the
+// 350 ms drive lease, HTTP or serial work is delaying the Pi's commands.
+unsigned long maxLoopGapMs = 0;
 bool phoneSessionActive = false;
 uint32_t phoneLastHeartbeat = 0;
 unsigned long lastMotorSend = 0;
@@ -311,7 +314,8 @@ void formatState(char* response, size_t capacity, bool includeSession = false,
            "\"boot_id\":%lu,\"uptime_ms\":%lu,\"reset_reason\":%d,"
            "\"lease_ms\":%lu,\"max_auto_percent\":%d,\"left\":%d,\"right\":%d,"
            "\"request_id\":%lu,\"status\":%d,\"follow_pending\":%s,\"follow_token\":\"%s\","
-           "\"follow_kind\":\"%s\",\"assist\":%s,\"guard\":\"%s\",\"guard_latched\":%s%s%s%s}",
+           "\"follow_kind\":\"%s\",\"assist\":%s,\"guard\":\"%s\",\"guard_latched\":%s,"
+           "\"max_loop_ms\":%lu%s%s%s}",
            modeName(), (unsigned long)control.epoch, control.reason,
            (unsigned long)bootId, (unsigned long)millis(), resetReason,
            (unsigned long)DriveControl::TimeoutMs, DriveControl::AutoLimit,
@@ -319,6 +323,7 @@ void formatState(char* response, size_t capacity, bool includeSession = false,
            phoneStart.pending ? "true" : "false", phoneStart.pending ? followToken : "",
            phoneStart.roaming ? "roam" : "tape",
            manualGuard.selected ? "true" : "false", manualGuard.state(millis()), manualGuard.latched ? "true" : "false",
+           (unsigned long)maxLoopGapMs,
            includeSession ? ",\"session\":\"" : "",
            includeSession ? token : "", includeSession ? "\"" : "");
 }
@@ -404,6 +409,7 @@ void processControlPacket(char* payload, bool viaGPIO) {
   int left = 0, right = 0, status = 400;
   bool includeSession = false;
   bool includeGuardToken = false;
+  bool compactReply = false;
   updateMotors();
   if (count >= 2 && parseUnsigned(String(parts[0]), requestId)) {
     if (strcmp(parts[1], "state") == 0 && count == 2) {
@@ -449,6 +455,7 @@ void processControlPacket(char* payload, bool viaGPIO) {
                parsePercent(String(parts[5]), DriveControl::AutoLimit, right)) {
       status = control.command(DriveMode::Automatic, token, sequence, left, right, millis())
                    ? 204 : 409;
+      compactReply = true;
     } else if (strcmp(parts[1], "stop") == 0 && count == 3 &&
                parseToken(String(parts[2]), token)) {
       if (control.stopAutomatic(token, millis())) {
@@ -461,7 +468,16 @@ void processControlPacket(char* payload, bool viaGPIO) {
     }
   }
   char response[768];
-  formatState(response, sizeof(response), includeSession, requestId, status);
+  if (compactReply) {
+    // Drive commands arrive about 10 times per second. A short reply keeps
+    // the UART (and this loop) free: ~80 bytes instead of ~400 at 115200 baud.
+    snprintf(response, sizeof(response),
+             "{\"request_id\":%lu,\"status\":%d,\"mode\":\"%s\",\"epoch\":%lu,\"boot_id\":%lu}",
+             (unsigned long)requestId, status, modeName(), (unsigned long)control.epoch,
+             (unsigned long)bootId);
+  } else {
+    formatState(response, sizeof(response), includeSession, requestId, status);
+  }
   if (includeGuardToken) {
     size_t length = strlen(response);
     snprintf(response + length - 1, sizeof(response) - length + 1,
@@ -695,6 +711,11 @@ void setup() {
 // MAIN LOOP
 
 void loop() {
+
+  static unsigned long lastLoop = 0;
+  unsigned long loopStart = millis();
+  if (lastLoop && loopStart - lastLoop > maxLoopGapMs) maxLoopGapMs = loopStart - lastLoop;
+  lastLoop = loopStart;
 
   // Send motor commands before and after camera/HTTP work.
   updateMotors();

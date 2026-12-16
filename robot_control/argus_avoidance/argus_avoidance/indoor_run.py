@@ -27,11 +27,44 @@ def save_diagnostics(folder, samples, pose, reason, gap, preview):
     (folder/"diagnostics.json").write_text(json.dumps(report, indent=2))
 
 
-def send_wheels(client, sample, left, right, clock):
+# A sweep may have one to MAX_PAUSE_MISSING unknown 5-degree bins and still
+# pause (wheels at zero) instead of ending the run. Unknown bins are never
+# mapped or treated as clear; the 1.5 s / 16-sweep limit still applies.
+MAX_PAUSE_MISSING = 6
+
+# One lost or late drive reply is tolerated only while the ESP32's 350 ms
+# motor lease would still be valid. The ESP32 stops the wheels by itself if
+# no command arrives, so skipping one reply never extends motion.
+DRIVE_GRACE_S = .25
+
+
+def send_wheels(client, sample, left, right, clock, link=None):
+    """Send one wheel command. Returns False for a single tolerated failure.
+
+    ``link`` tracks the last acknowledged command. The failed command is never
+    re-sent; the next control cycle sends a fresh command with a new sequence
+    number. A rejected session (409), a second failure in a row, a failure
+    outside the lease window, or a failed slow-down (a zero command after
+    motion) still ends the run.
+    """
     sample["requested"] = [left, right]
     sent = clock()
-    client.drive(left, right)
+    try:
+        client.drive(left, right)
+    except ControlError as error:
+        sample["drive_error"] = str(error)
+        tolerable = (link is not None and error.status != 409 and not link["failed"]
+                     and sent - link["acked"] <= DRIVE_GRACE_S
+                     and ((left, right) != (0, 0) or link["last"] == (0, 0)))
+        if not tolerable:
+            raise
+        link["failed"] = True
+        link["skipped"] = link.get("skipped", 0) + 1
+        return False
     sample["ack_ms"] = round(1000*(clock()-sent), 1)
+    if link is not None:
+        link.update(acked=clock(), failed=False, last=(left, right))
+    return True
 
 
 def run(reader, room, seconds, pose, folder, client=None, epoch=None,
@@ -42,6 +75,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
     gaps = 0
     gap_started = None
     gap = None
+    link = None
     armed = False
     previous = None
     baseline = None
@@ -69,14 +103,18 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                 now = clock()
                 if now-start >= seconds:
                     break
-                if now-last_fresh > .30:
+                waiting = sweep is None or sweep.sequence == last_seq
+                # Judge the deadline only when no new sweep is waiting. A slow
+                # but successful drive reply must not hide a sweep that is
+                # already here; its age is still checked below (0.32 s).
+                if waiting and now-last_fresh > .30:
                     gap = dict(event="scan_deadline", elapsed_s=round(now-start, 4),
                                gap_s=round(now-last_fresh, 4), read_s=round(now-read_at, 4),
                                previous_sequence=last_seq,
                                current_sequence=sweep.sequence if sweep else None,
                                age_s=round(now-sweep.started, 4) if sweep else None)
                     raise Lost("No fresh sweep")
-                if sweep is None or sweep.sequence == last_seq:
+                if waiting:
                     sleep(.025)
                     continue
                 if sweep.sequence < last_seq or not (0 <= now-sweep.started <= .32
@@ -92,11 +130,11 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                 samples.append(sample)
                 scan = sweep.scan(*pose)
                 missing = [i for i, r in enumerate(scan.ranges) if math.isnan(r)]
-                if len(scan.ranges) == 72 and len(missing) == 1 and all(
+                if len(scan.ranges) == 72 and 1 <= len(missing) <= MAX_PAUSE_MISSING and all(
                         math.isnan(r) or .05 <= r <= 12 for r in scan.ranges):
                     # Never map partial data or reuse the previous wheel command.
                     if armed:
-                        send_wheels(client, sample, 0, 0, clock)
+                        send_wheels(client, sample, 0, 0, clock, link)
                     if hasattr(room, "scan_paused"):
                         room.scan_paused()
                     gaps += 1
@@ -115,6 +153,10 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     # Wheels were held at zero. Start a fresh registration
                     # keyframe after the pause rather than crossing stale scans.
                     room.last = room.reference = room.anchor = None
+                if gap_started is not None and turning_at is not None:
+                    # A data pause holds the wheels at zero, so it must not
+                    # use up the alignment budget (as for the stall timer).
+                    turning_at += now - gap_started
                 gaps = 0
                 gap_started = None
                 room.observe(scan)
@@ -158,6 +200,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             raise Lost("Start expired")
                         client.arm(expected_epoch=epoch)
                         armed = True
+                        link = dict(acked=clock(), failed=False, last=(0, 0))
                 if armed:
                     if max(abs(left), abs(right)) > 12:
                         raise Lost("Command exceeds indoor cap")
@@ -168,7 +211,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             reason = "Time limit"
                             break
                         raise Lost("Command expired")
-                    send_wheels(client, sample, left, right, clock)
+                    send_wheels(client, sample, left, right, clock, link)
                     if left or right:
                         moving_since = now
                     if min(left, right) <= 0:

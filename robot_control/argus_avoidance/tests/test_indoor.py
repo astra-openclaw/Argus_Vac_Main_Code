@@ -28,6 +28,7 @@ class Reader:
         self.sequence = 0
         self.freeze = False
         self.gaps = set()
+        self.gap_bins = (53,)
         self.obstacle = False
         self.world = room_world()
 
@@ -42,7 +43,8 @@ class Reader:
         if self.obstacle:
             bins[1] = .18
         if self.sequence in self.gaps:
-            bins[53] = math.nan
+            for index in self.gap_bins:
+                bins[index] = math.nan
         return Sweep(self.sequence, self.now-.1, self.now, tuple(bins), 500)
 
 
@@ -218,6 +220,76 @@ class IndoorTests(unittest.TestCase):
                 self.assertEqual((result, reason), (0, "Time limit"))
                 self.assertTrue(any(commands[5+count]))
             client.stop.assert_called_once()
+
+    def test_several_missing_bins_pause_like_one(self):
+        # Field note: sectors 22 and 23 dropped together, which used to end
+        # the run on the first sweep instead of pausing.
+        for bins in ((22, 23), (20, 21, 22, 23, 24, 25)):
+            reader, client = Reader(), Mock()
+            reader.gaps, reader.gap_bins = set(range(5, 8)), bins
+            commands = {}
+            client.drive.side_effect = lambda *pair: commands.update({reader.sequence: pair})
+            self.assertEqual(self.trial(reader, client, seconds=2), (0, "Time limit"))
+            for seq in reader.gaps:
+                self.assertEqual(commands[seq], (0, 0))
+            self.assertTrue(any(commands[8]))
+
+    def test_too_many_missing_bins_still_stop(self):
+        reader, client = Reader(), Mock()
+        reader.gaps, reader.gap_bins = {5}, tuple(range(20, 27))
+        result, _ = self.trial(reader, client, seconds=2)
+        self.assertEqual(result, 1)
+        client.stop.assert_called_once()
+
+    def test_one_lost_drive_reply_is_skipped_not_resent(self):
+        from argus_avoidance.follow import ControlError
+        reader, client = Reader(), Mock()
+        calls = []
+        def drive(*pair):
+            calls.append((reader.sequence, pair))
+            if len(calls) == 3:
+                raise ControlError("ESP32 control connection failed")
+        client.drive.side_effect = drive
+        with patch.object(CoverageRoom, "command", return_value=(12, 12, "Perimeter")), \
+                patch("argus_avoidance.indoor_run.math.hypot", return_value=1.):
+            self.assertEqual(self.trial(reader, client, seconds=1), (0, "Time limit"))
+        sequences = [seq for seq, _ in calls]
+        self.assertEqual(len(sequences), len(set(sequences)))  # never re-sent
+        client.stop.assert_called_once()
+
+    def test_lost_drive_replies_that_matter_still_stop(self):
+        from argus_avoidance.follow import ControlError
+        cases = {
+            "two in a row": (lambda n: n >= 3, (12, 12)),
+            "rejected session": (lambda n: n == 3 and 409, (12, 12)),
+        }
+        for name, (fails, wheels) in cases.items():
+            with self.subTest(name):
+                reader, client = Reader(), Mock()
+                count = [0]
+                def drive(*_):
+                    count[0] += 1
+                    status = fails(count[0])
+                    if status:
+                        raise ControlError("lost", 409 if status == 409 else 503)
+                client.drive.side_effect = drive
+                with patch.object(CoverageRoom, "command", return_value=(*wheels, "Perimeter")):
+                    result, _ = self.trial(reader, client, seconds=1)
+                self.assertEqual(result, 1)
+                client.stop.assert_called_once()
+
+    def test_failed_slow_down_after_motion_still_stops(self):
+        from argus_avoidance.indoor_run import send_wheels
+        from argus_avoidance.follow import ControlError
+        client = Mock()
+        client.drive.side_effect = ControlError("lost")
+        link = dict(acked=0., failed=False, last=(12, 12))
+        with self.assertRaises(ControlError):
+            send_wheels(client, {}, 0, 0, lambda: .1, link)
+        link = dict(acked=0., failed=False, last=(0, 0))
+        self.assertFalse(send_wheels(client, {}, 12, 12, lambda: .1, link))
+        with self.assertRaises(ControlError):  # outside the lease window
+            send_wheels(client, {}, 12, 12, lambda: .4, dict(acked=0., failed=False, last=(0, 0)))
 
     def test_backward_travel_stops_forward_drive(self):
         reader, client = Reader(), Mock()

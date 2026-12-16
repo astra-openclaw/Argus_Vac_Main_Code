@@ -21,12 +21,53 @@ from .roam import (CLOSE_WALL_MAX_PERCENT, CLOSE_WALL_MAX_SECONDS, fast_window,
                    WALL_FOLLOW_MAX_PERCENT, WALL_FOLLOW_SLOW_PERCENT)
 
 
+# A drive request may wait this long for the shared serial port. One health
+# poll round trip measured up to 75 ms, so the old 80 ms left almost no room.
+# 150 ms queue + ~50 ms reply stays inside the runner's 250 ms timeout and the
+# ESP32's 350 ms lease.
+DRIVE_QUEUE_LIMIT_S = .150
+# While drive commands are flowing, the health/map poll waits so it cannot
+# block the next drive. The phone map pauses during a run; Stop still works
+# because the phone talks to the ESP32 directly.
+DRIVE_PRIORITY_S = .5
+# Consecutive missed health polls before the bridge gives up and exits.
+HEALTH_FAILURE_LIMIT = 3
+
+
 def poll_state(controller, hub, gpio_map):
     sweep = hub.latest if hub and gpio_map else None
     if sweep and 0 <= time.monotonic() - sweep.started < .30:
         bins = map_frame(sweep, hub.front_deg)[8:]
-        return controller.request("/map", {"bins": bins.hex()})
+        try:
+            return controller.request("/map", {"bins": bins.hex()})
+        except ControlError as error:
+            if error.status != 400:
+                raise
+            # A rejected display frame is not a lost link; poll state only.
     return controller.request("/state")
+
+
+def poll_health(poll, failures):
+    """Run one health poll. Returns (state or None, consecutive failures).
+
+    A single late reply used to raise out of the bridge loop, terminate the
+    running navigation process and restart the bridge. Now only
+    HEALTH_FAILURE_LIMIT misses in a row do that. Motion stays safe meanwhile:
+    the ESP32 lease stops the wheels if drive commands stop arriving.
+    """
+    try:
+        return poll(), 0
+    except ControlError as error:
+        failures += 1
+        if failures >= HEALTH_FAILURE_LIMIT:
+            raise
+        print(f"ESP32 health poll missed ({failures}/{HEALTH_FAILURE_LIMIT}): {error}",
+              flush=True)
+        return None, failures
+
+
+def drive_active(server, now):
+    return now - getattr(server, "last_drive", float("-inf")) < DRIVE_PRIORITY_S
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
@@ -48,9 +89,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Unknown bridge request"})
             return
         queued_at = time.monotonic()
+        if self.path == "/auto/drive":
+            self.server.last_drive = queued_at
         try:
             with self.server.usb_lock:
-                if self.path == "/auto/drive" and time.monotonic() - queued_at > .080:
+                if self.path == "/auto/drive" and time.monotonic() - queued_at > DRIVE_QUEUE_LIMIT_S:
                     raise ControlError("Drive request expired waiting for serial port")
                 result = self.server.controller.request(self.path, values)
             self.reply(result.get("status", 200), result)
@@ -281,17 +324,29 @@ def main(argv=None):
         state = initial
         next_health = 0.0
         map_confirmed = False
+        health_failures = 0
+        gpio_map = profile.get("gpio_map") is True
+
+        def health_and_claim():
+            nonlocal follower
+            polled = poll_state(controller, hub, gpio_map)
+            follower = claim_phone_start(controller, polled, follower, roam_args=roam_args)
+            return polled
+
         while not ended.wait(0.1 if guard or hub else 0.5):
             # A USB reconnect invalidates the old descriptor even if this
             # process is still running. Probe without renewing any drive lease.
-            if time.monotonic() >= next_health:
+            if time.monotonic() >= next_health and drive_active(server, time.monotonic()):
+                # Drive commands own the serial port during a run.
+                next_health = time.monotonic() + 0.5
+            elif time.monotonic() >= next_health:
                 with server.usb_lock:
-                    gpio_map = profile.get("gpio_map") is True
-                    state = poll_state(controller, hub, gpio_map)
+                    polled, health_failures = poll_health(health_and_claim, health_failures)
+                    if polled is not None:
+                        state = polled
                     if gpio_map and not map_confirmed and getattr(controller, "map_accepted", False):
                         print("ESP32 accepted GPIO LiDAR display frame", flush=True)
                         map_confirmed = True
-                    follower = claim_phone_start(controller, state, follower, roam_args=roam_args)
                     next_health = time.monotonic() + 0.5
             # A drive request must not queue behind both the map and the
             # camera publisher. Assisted manual still needs fresh reports.
