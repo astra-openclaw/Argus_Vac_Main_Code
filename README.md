@@ -18,6 +18,12 @@ python robot_control/check_offline.py
 
 Keep local Wi-Fi settings in an untracked `config.h` beside the [example](robot_control/firmware/esp32_wifi_controlcam_auto/config.h.example). Keep raw scans outside the repository.
 
+## Powered trials on 16 December 2026
+
+The Orange Pi ran [df71dbe](https://github.com/minesoil/Argus_Vac_Main_Code/commit/df71dbe4f49c735c41482fbb86fffb952edcf84b). The ESP32 and Mega retained their existing firmware. The first run lost the short front wall. The second stopped at the mapped clearance check before pivoting. Neither completed the turn.
+
+The [field report and room coverage proposal](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/progress/2026-12-16-navigation.md) compares the recorded motion with the simulation. The proposed navigation changes remain unimplemented.
+
 ## Project records
 
 [Manual and build history](https://github.com/minesoil/Argus.vac-manual) · [Corner demo](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/argus_avoidance/CORNER-DEMO.md)
