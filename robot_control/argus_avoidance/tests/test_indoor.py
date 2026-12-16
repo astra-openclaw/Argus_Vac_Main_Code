@@ -300,14 +300,13 @@ class IndoorTests(unittest.TestCase):
             # Codex case 1: sent inside the lease but the failure is only
             # known after it, so the lease may already have run out.
             "failure known after the lease": dict(wheels=(12, 12), sent_at=.2, fails_at=.5),
+            "garbled reply": dict(wheels=(12, 12), status=502),
         }
         for name, case in refused.items():
             with self.subTest(name), self.assertRaises(ControlError):
                 attempt(**case)
 
-    def test_intermittent_gaps_that_prevent_motion_are_reported(self):
-        # Codex/6.3 case 3, corner runner: sector 22 missing every third sweep
-        # used to give three moves, then zeros until a normal "Time limit".
+    def corner_gap_run(self, first, every, seconds=8, front=1.30, client=True):
         from argus_avoidance.corner import CornerRoom
         try:
             from test_corner import sweep, POSE
@@ -319,20 +318,52 @@ class IndoorTests(unittest.TestCase):
 
             @property
             def latest(self):
-                gap = self.i >= 7 and (self.i - 7) % 3 == 0
-                s = sweep(self.i, change=(22, math.nan) if gap else None)
+                gap = self.i >= first and (self.i - first) % every == 0
+                s = sweep(self.i, front=front, change=(22, math.nan) if gap else None)
                 self.i += 1
                 return s
 
-        reader, client = Gappy(), Mock()
+        reader, drive = Gappy(), (Mock() if client else None)
+        commands = []
+        if drive:
+            drive.drive.side_effect = lambda *pair: commands.append(pair)
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)/"run"
-            code = run(reader, CornerRoom(), 8, POSE, out, client, 23,
+            code = run(reader, CornerRoom(), seconds, POSE, out, drive, 23 if client else None,
                        clock=lambda: reader.i*.1+.0001, emit=lambda _: None)
             reason = (out/"end.txt").read_text().strip()
+            trace = [json.loads(line) for line in (out/"trace.jsonl").read_text().splitlines()]
+            scans = [json.loads(line) for line in (out/"scans.jsonl").read_text().splitlines()]
+        return code, reason, commands, trace, scans, drive
+
+    def test_intermittent_gaps_that_prevent_motion_are_reported(self):
+        # Codex/6.3 case 3, corner runner: sector 22 missing every third sweep
+        # used to give three moves, then zeros until a normal "Time limit".
+        code, reason, commands, trace, scans, client = self.corner_gap_run(7, 3)
         self.assertEqual(code, 1)
-        self.assertTrue(reason.startswith("LiDAR gaps kept the robot stopped"), reason)
+        self.assertTrue(reason.startswith("No motion for"), reason)
+        self.assertIn("armed", reason)
         client.stop.assert_called_once()
+        # The sweep that triggered the stop is in the trace (6.3 follow-up T1).
+        self.assertEqual(trace[-1]["sweep"], scans[-1]["sequence"])
+
+    def test_sparse_gaps_before_a_turn_are_reported(self):
+        # 6.3 follow-up S1: every fifth sweep at the approach used to give
+        # two moves, then 43 zeros and a normal "Time limit".
+        code, reason, commands, *_ = self.corner_gap_run(7, 5, front=1.02)
+        self.assertEqual(code, 1)
+        self.assertTrue(reason.startswith("No motion for"), reason)
+
+    def test_run_that_never_starts_is_not_a_normal_finish(self):
+        # 6.3 follow-up S1: gaps from the first sweep kept the corner runner in
+        # Acquire; it never armed and ended as a normal "Time limit".
+        code, reason, commands, _, _, client = self.corner_gap_run(0, 3)
+        self.assertEqual(code, 1)
+        self.assertIn("not started", reason)
+        client.arm.assert_not_called()
+        self.assertEqual(commands, [])
+        code, reason, *_ = self.corner_gap_run(0, 3, client=False)  # preview never drives
+        self.assertEqual((code, reason), (0, "Time limit"))
 
     def test_occasional_gaps_while_moving_are_not_reported(self):
         reader, client = Reader(), Mock()

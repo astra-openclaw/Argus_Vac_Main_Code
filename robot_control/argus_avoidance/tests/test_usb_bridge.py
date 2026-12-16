@@ -244,6 +244,28 @@ class HealthPollTests(unittest.TestCase):
                 poll_state(controller, hub, True)
 
 
+class ReplyClassificationTests(unittest.TestCase):
+    """A garbled reply is a protocol fault (502), never a skippable lost reply (503)."""
+
+    def test_garbled_or_oversized_http_reply_is_not_a_lost_reply(self):
+        from argus_avoidance.follow import ESP32AutoClient
+        client = ESP32AutoClient("http://127.0.0.1:9", timeout=.1)
+        for body in (b"{", b"x" * 4097):
+            response = mock.MagicMock()
+            response.__enter__.return_value.read.return_value = body
+            with self.subTest(len(body)), mock.patch("urllib.request.urlopen", return_value=response):
+                with self.assertRaises(ControlError) as error:
+                    client.request("/auto/drive", {"seq": 1})
+                self.assertEqual(error.exception.status, 502)
+
+    def test_unreachable_esp32_is_a_lost_reply(self):
+        from argus_avoidance.follow import ESP32AutoClient
+        client = ESP32AutoClient("http://127.0.0.1:9", timeout=.1)
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaises(ControlError) as error:
+                client.request("/auto/drive", {"seq": 1})
+        self.assertEqual(error.exception.status, 503)
+
 
 if __name__ == "__main__":
     unittest.main()

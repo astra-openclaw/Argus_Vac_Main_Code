@@ -36,11 +36,14 @@ MAX_PAUSE_MISSING = 6
 # this long (DriveControl::TimeoutMs) and stops the wheels by itself.
 ESP32_LEASE_S = .35
 
-# While armed, if the wheels have been held at zero this long and at least a
-# quarter of the sweeps in that time were incomplete, end the run with a LiDAR
-# fault instead of waiting silently for the time limit.
+# In a drive run, if no wheel motion has been requested for this long and at
+# least STARVED_MIN_GAPS sweeps in that time were incomplete, end the run with
+# a specific reason instead of waiting silently for the time limit. Each gap
+# also restarts the controller's fresh-scan confirmation, so even sparse gaps
+# (every fifth sweep) can prevent any decision. The message reports what was
+# seen without claiming the gaps were the only cause.
 STARVED_S = 3.
-STARVED_GAP_FRACTION = .25
+STARVED_MIN_GAPS = 3
 
 
 def send_wheels(client, sample, left, right, clock, link=None):
@@ -93,17 +96,21 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
     gap_started = None
     gap = None
     link = None
-    still_since = None  # last nonzero command while armed
+    # Start of the current no-motion window: run start for a drive run (so a
+    # run that never gets going is caught too), then each nonzero command.
+    # Preview runs (no client) never drive, so they are not checked.
+    still_since = clock() if client else None
     window = dict(sweeps=0, gaps=0)  # sweeps since then, and how many were incomplete
 
     def check_starved(now):
-        # Intermittent gaps can keep resetting the 1.5 s pause limit and the
-        # controller's fresh-scan confirmation, so the robot never moves and
-        # the run used to end as a normal "Time limit". Report it instead.
-        if (still_since is not None and now - still_since > STARVED_S and window["gaps"]
-                and window["gaps"] >= STARVED_GAP_FRACTION * window["sweeps"]):
-            raise Lost(f"LiDAR gaps kept the robot stopped "
-                       f"({window['gaps']} of {window['sweeps']} sweeps incomplete)")
+        # Intermittent gaps keep resetting the 1.5 s pause limit and the
+        # controller's fresh-scan confirmation, so the robot can sit still
+        # until the deadline and the run used to end as a normal "Time limit".
+        if (still_since is not None and now - still_since > STARVED_S
+                and window["gaps"] >= STARVED_MIN_GAPS):
+            raise Lost(f"No motion for {now - still_since:.1f} s with incomplete LiDAR sweeps "
+                       f"({window['gaps']} of {window['sweeps']}; "
+                       f"phase {getattr(room, 'phase', 'unknown')}, {'armed' if armed else 'not started'})")
     armed = False
     previous = None
     baseline = None
@@ -178,8 +185,7 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     if gaps > 15 or now-gap_started > 1.5:
                         raise Lost("Incomplete scans persisted while stopped")
                     window["gaps"] += 1
-                    if armed:
-                        check_starved(now)
+                    check_starved(now)
                     continue
                 if gaps and room.last is not None and scan.received_at-room.last > .35:
                     # Wheels were held at zero. Start a fresh registration
@@ -247,8 +253,6 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     if left or right:
                         still_since = now
                         window.update(sweeps=0, gaps=0)
-                    else:
-                        check_starved(now)
                     if left or right:
                         moving_since = now
                     if min(left, right) <= 0:
@@ -263,6 +267,9 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                 if previous != state or room.frames % 10 == 0:
                     emit(record)
                 previous = state
+                if not (left or right):
+                    # After the trace row, so the last sweep is always recorded.
+                    check_starved(now)
                 if getattr(room, "finished", False):
                     reason = state
                     break
@@ -270,6 +277,9 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     room.save(folder)
             if not room.frames:
                 raise Lost("No usable scan")
+            if client and not armed and reason == "Time limit":
+                # Distinguish a run that never started from a completed one.
+                reason = f"Time limit before the run started (phase {getattr(room, 'phase', 'unknown')})"
     except (ControlError, OSError, ValueError) as error:
         reason, result = str(error), 1
     finally:

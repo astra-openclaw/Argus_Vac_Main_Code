@@ -94,7 +94,7 @@ class SerialAutoClient(ESP32AutoClient):
                     if status == 409:
                         raise ControlError("Control session ended or the phone took over", 409)
                     if status not in (200, 204):
-                        raise ControlError(f"ESP32 rejected serial control ({status})", status if status == 400 else 503)
+                        raise ControlError(f"ESP32 rejected serial control ({status})", status if status == 400 else 502)
                     if endpoint == "/map":
                         self.map_accepted = True
                     if "boot_id" in reply and reply["boot_id"] != getattr(self, "boot_id", None):
@@ -102,7 +102,10 @@ class SerialAutoClient(ESP32AutoClient):
                         print(f"ESP32 boot={self.boot_id} uptime_ms={reply.get('uptime_ms')} "
                               f"reset_reason={reply.get('reset_reason')}", flush=True)
                     return reply
-        except (OSError, ValueError) as error:
+        except ValueError as error:
+            # Garbled reply: a protocol fault (502), never a skippable lost reply.
+            raise ControlError(f"Invalid ESP32 serial {action} reply ({type(error).__name__})", 502) from error
+        except OSError as error:
             raise ControlError(f"Serial {action} failed ({type(error).__name__})") from error
         raise ControlError(f"ESP32 serial {action} reply timed out ({received} bytes received)")
 
