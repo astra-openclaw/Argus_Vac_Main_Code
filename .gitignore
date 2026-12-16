@@ -1,0 +1,20 @@
+# Local settings and generated files never belong in the public dashboard.
+**/__pycache__/
+*.pyc
+.tmp/
+node_modules/
+.state/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.bin
+*.elf
+**/firmware/esp32_wifi_controlcam_auto/config.h
+*.map
+.build/
+**/config.h
+!**/tests/stubs/config.h
+/.codex/
+/AGENTS.md

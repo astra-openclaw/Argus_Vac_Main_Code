@@ -1,0 +1,25 @@
+# Argus Vac · Master code
+
+The Orange Pi reads LiDAR scans and plans motion. The ESP32 hosts the phone interface and relays commands. The Arduino Mega drives the wheels.
+
+| Component | Source | Tests |
+| --- | --- | --- |
+| Orange Pi | [Navigation and bridge](robot_control/argus_avoidance/argus_avoidance/) | [Python tests](robot_control/argus_avoidance/tests/) |
+| ESP32 | [Phone interface and firmware](robot_control/firmware/esp32_wifi_controlcam_auto/) | [Browser and host checks](robot_control/firmware/esp32_wifi_controlcam_auto/tests/) |
+| Arduino Mega | [Motor control](robot_control/firmware/mega/Arduino_Mega_Manual_Control/) | [Host checks](robot_control/firmware/mega/tests/) |
+
+## Offline checks
+
+From the repository root, use Python 3.12 with NumPy and OpenCV, Node.js and g++.
+
+```sh
+python robot_control/check_offline.py
+```
+
+Keep local Wi-Fi settings in an untracked `config.h` beside the [example](robot_control/firmware/esp32_wifi_controlcam_auto/config.h.example). Keep raw scans outside the repository.
+
+## Project records
+
+[Manual and build history](https://github.com/minesoil/Argus.vac-manual) · [Corner demo](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/argus_avoidance/CORNER-DEMO.md)
+
+The initial import preserves the robot source paths and Git modes from [the December 16 workbench](https://github.com/minesoil/Argus.vac-manual/tree/3e3737ff1f87710c9392740f2371c2c659db305d/robot_control). The Pi runs a separately deployed copy. Passing offline checks does not verify a powered run.

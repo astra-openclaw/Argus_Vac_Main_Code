@@ -1,0 +1,18 @@
+{
+  "corner_demo": true,
+  "indoor": true,
+  "commissioned": false,
+  "continuous": false,
+  "trial_enabled": false,
+  "geometry_verified": false,
+  "corner_clearance_verified": false,
+  "indoor_trial_verified": true,
+  "indoor_pivot_verified": true,
+  "seconds": 90,
+  "radius": 0.23,
+  "front_deg": 7.5,
+  "sensor_x": 0.08,
+  "sensor_y": 0.0,
+  "tire_span_m": 0.37,
+  "target_gap_m": 0.045
+}
