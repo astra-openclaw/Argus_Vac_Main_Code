@@ -11,7 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from argus_avoidance.c1 import Sweep
 from argus_avoidance.indoor import Room, Lost, register
-from argus_avoidance.indoor_run import run
+from argus_avoidance.indoor_run import run, save_diagnostics
 from argus_avoidance.coverage_room import CoverageRoom
 from argus_avoidance.simulate import Segment, World
 from argus_avoidance.usb_bridge import load_roam_args, claim_phone_start
@@ -364,6 +364,38 @@ class IndoorTests(unittest.TestCase):
         self.assertEqual(commands, [])
         code, reason, *_ = self.corner_gap_run(0, 3, client=False)  # preview never drives
         self.assertEqual((code, reason), (0, "Time limit"))
+
+    def test_deadline_before_arming_fails_only_for_drive(self):
+        # A short deadline with clean scans expires during initial confirmation.
+        code, reason, commands, _, _, client = self.corner_gap_run(50, 3, seconds=.4)
+        self.assertEqual(code, 1)
+        self.assertIn("Time limit before the run started", reason)
+        self.assertEqual(commands, [])
+        client.arm.assert_not_called()
+        client.stop.assert_called_once()
+        self.assertEqual(self.corner_gap_run(50, 3, seconds=.4, client=False)[:2],
+                         (0, "Time limit"))
+
+    def test_scan_quality_counts_each_sweep_once_and_each_missing_bin(self):
+        samples = []
+        for i, missing in enumerate(((), (22, 23), (22,)), 1):
+            ranges = tuple(math.nan if j in missing else 1. for j in range(72))
+            samples.append(dict(sweep=Sweep(i, i-.1, i, ranges, 500)))
+        with tempfile.TemporaryDirectory() as folder:
+            save_diagnostics(Path(folder), samples, (0, 0, 0), "Time limit", None, False)
+            report = json.loads((Path(folder)/"diagnostics.json").read_text())
+        self.assertEqual(report["scans"], 3)
+        self.assertEqual(report["incomplete_sweeps"], 2)
+        self.assertEqual(report["incomplete_percent"], 66.67)
+        self.assertEqual(report["missing_bin_counts"], {"22": 2, "23": 1})
+
+    def test_scan_quality_without_samples_is_unknown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            save_diagnostics(Path(folder), [], (0, 0, 0), "No fresh sweep", None, True)
+            report = json.loads((Path(folder)/"diagnostics.json").read_text())
+        self.assertEqual(report["incomplete_sweeps"], 0)
+        self.assertIsNone(report["incomplete_percent"])
+        self.assertEqual(report["missing_bin_counts"], {})
 
     def test_occasional_gaps_while_moving_are_not_reported(self):
         reader, client = Reader(), Mock()

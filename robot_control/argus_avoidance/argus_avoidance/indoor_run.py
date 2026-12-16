@@ -1,5 +1,6 @@
 """Bounded room exploration. Preview is the default and never opens a drive session."""
 import argparse
+from collections import Counter
 import json
 import math
 from pathlib import Path
@@ -15,15 +16,24 @@ from .roam import RoamClient
 
 def save_diagnostics(folder, samples, pose, reason, gap, preview):
     """Keep scans on the Pi for offline replay, including the last failed command."""
+    incomplete = 0
+    missing_bins = Counter()
     with (folder/"scans.jsonl").open("x") as output:
         for sample in samples:
             sweep = sample.pop("sweep")
             sample.update(sequence=sweep.sequence, started=sweep.started,
                           finished=sweep.finished, nodes=sweep.nodes,
                           ranges=[v if math.isfinite(v) else None for v in sweep.ranges])
+            missing = [i for i, value in enumerate(sample["ranges"]) if value is None]
+            if missing:
+                incomplete += 1
+                missing_bins.update(missing)
             print(json.dumps(sample, allow_nan=False), file=output)
     report = dict(preview=preview, sensor_pose=pose, reason=reason, gap=gap,
-                  scans=len(samples), last_sequence=samples[-1]["sequence"] if samples else None)
+                  scans=len(samples), incomplete_sweeps=incomplete,
+                  incomplete_percent=round(100 * incomplete / len(samples), 2) if samples else None,
+                  missing_bin_counts=dict(missing_bins.most_common()),
+                  last_sequence=samples[-1]["sequence"] if samples else None)
     (folder/"diagnostics.json").write_text(json.dumps(report, indent=2))
 
 
@@ -280,8 +290,8 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
             if not room.frames:
                 raise Lost("No usable scan")
             if client and not armed and reason == "Time limit":
-                # Distinguish a run that never started from a completed one.
-                reason = f"Time limit before the run started (phase {getattr(room, 'phase', 'unknown')})"
+                phase = getattr(room, "phase", "unknown")
+                raise Lost(f"Time limit before the run started (phase {phase})")
     except (ControlError, OSError, ValueError) as error:
         reason, result = str(error), 1
     finally:
