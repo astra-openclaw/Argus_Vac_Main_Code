@@ -27,11 +27,65 @@ def save_diagnostics(folder, samples, pose, reason, gap, preview):
     (folder/"diagnostics.json").write_text(json.dumps(report, indent=2))
 
 
-def send_wheels(client, sample, left, right, clock):
+# A sweep may have one to MAX_PAUSE_MISSING unknown 5-degree bins and still
+# pause (wheels at zero) instead of ending the run. Unknown bins are never
+# mapped or treated as clear; the 1.5 s / 16-sweep limit still applies.
+MAX_PAUSE_MISSING = 6
+
+# The ESP32 drops an automatic session if no drive command is accepted for
+# this long (DriveControl::TimeoutMs) and stops the wheels by itself.
+ESP32_LEASE_S = .35
+
+# In a drive run, if no wheel motion has been requested for this long and at
+# least STARVED_MIN_GAPS sweeps in that time were incomplete, end the run with
+# a specific reason instead of waiting silently for the time limit. Each gap
+# also restarts the controller's fresh-scan confirmation, so even sparse gaps
+# (every fifth sweep) can prevent any decision. The message reports what was
+# seen without claiming the gaps were the only cause.
+STARVED_S = 3.
+STARVED_MIN_GAPS = 3
+
+
+def send_wheels(client, sample, left, right, clock, link=None):
+    """Send one wheel command. Returns False for a single tolerated failure.
+
+    A failure is tolerated only when skipping it cannot change what the robot
+    does. All of these must hold:
+
+    * it is a transport failure (503: serial error or queue expiry; a full
+      0.25 s no-reply timeout almost never fits the lease window at 10 Hz),
+      not a rejection such as 400 (bad command) or 409 (session ended);
+    * it is a repeat of the command the ESP32 is already executing, so the
+      wheels keep doing exactly what the controller asked for;
+    * when the failure is known, the lease started by the last confirmed
+      command is certainly still running (measured from when that command
+      was *sent*, the earliest the ESP32 could have accepted it);
+    * the previous command did not also fail.
+
+    The failed command is never re-sent; the next cycle sends a fresh one with
+    a new sequence number. If the lease ran out meanwhile, that command gets
+    409 and the run ends.
+    """
     sample["requested"] = [left, right]
     sent = clock()
-    client.drive(left, right)
+    try:
+        client.drive(left, right)
+    except ControlError as error:
+        failed_at = clock()
+        sample["drive_error"] = str(error)
+        sample["drive_status"] = error.status
+        tolerable = (link is not None and error.status == 503 and not link["failed"]
+                     and (left, right) == link["last"]
+                     and failed_at - link["confirmed_sent"] < ESP32_LEASE_S)
+        if not tolerable:
+            raise
+        link["failed"] = True
+        link["skipped"] = link.get("skipped", 0) + 1
+        return False
     sample["ack_ms"] = round(1000*(clock()-sent), 1)
+    if link is not None:
+        link.update(confirmed_sent=sent, failed=False, last=(left, right))
+    return True
 
 
 def run(reader, room, seconds, pose, folder, client=None, epoch=None,
@@ -42,6 +96,22 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
     gaps = 0
     gap_started = None
     gap = None
+    link = None
+    # Start of the current no-motion window: run start for a drive run (so a
+    # run that never gets going is caught too), then each nonzero command.
+    # Preview runs (no client) never drive, so they are not checked.
+    still_since = clock() if client else None
+    window = dict(sweeps=0, gaps=0)  # sweeps since then, and how many were incomplete
+
+    def check_starved(now):
+        # Intermittent gaps keep resetting the 1.5 s pause limit and the
+        # controller's fresh-scan confirmation, so the robot can sit still
+        # until the deadline and the run used to end as a normal "Time limit".
+        if (still_since is not None and now - still_since > STARVED_S
+                and window["gaps"] >= STARVED_MIN_GAPS):
+            raise Lost(f"No motion for {now - still_since:.1f} s with incomplete LiDAR sweeps "
+                       f"({window['gaps']} of {window['sweeps']}; "
+                       f"phase {getattr(room, 'phase', 'unknown')}, {'armed' if armed else 'not started'})")
     armed = False
     previous = None
     baseline = None
@@ -69,14 +139,18 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                 now = clock()
                 if now-start >= seconds:
                     break
-                if now-last_fresh > .30:
+                waiting = sweep is None or sweep.sequence == last_seq
+                # Judge the deadline only when no new sweep is waiting. A slow
+                # but successful drive reply must not hide a sweep that is
+                # already here; its age is still checked below (0.32 s).
+                if waiting and now-last_fresh > .30:
                     gap = dict(event="scan_deadline", elapsed_s=round(now-start, 4),
                                gap_s=round(now-last_fresh, 4), read_s=round(now-read_at, 4),
                                previous_sequence=last_seq,
                                current_sequence=sweep.sequence if sweep else None,
                                age_s=round(now-sweep.started, 4) if sweep else None)
                     raise Lost("No fresh sweep")
-                if sweep is None or sweep.sequence == last_seq:
+                if waiting:
                     sleep(.025)
                     continue
                 if sweep.sequence < last_seq or not (0 <= now-sweep.started <= .32
@@ -90,15 +164,16 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     moving_since = None
                 sample = dict(sweep=sweep, t=now-start, age_ms=round(1000*(now-sweep.started), 1))
                 samples.append(sample)
+                window["sweeps"] += 1
                 scan = sweep.scan(*pose)
                 missing = [i for i, r in enumerate(scan.ranges) if math.isnan(r)]
-                if len(scan.ranges) == 72 and len(missing) == 1 and all(
+                if len(scan.ranges) == 72 and 1 <= len(missing) <= MAX_PAUSE_MISSING and all(
                         math.isnan(r) or .05 <= r <= 12 for r in scan.ranges):
                     # Never map partial data or reuse the previous wheel command.
                     if armed:
-                        send_wheels(client, sample, 0, 0, clock)
+                        send_wheels(client, sample, 0, 0, clock, link)
                     if hasattr(room, "scan_paused"):
-                        room.scan_paused()
+                        room.scan_paused(scan.received_at)
                     gaps += 1
                     if gap_started is None:
                         gap_started = now
@@ -110,11 +185,17 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     emit(record)
                     if gaps > 15 or now-gap_started > 1.5:
                         raise Lost("Incomplete scans persisted while stopped")
+                    window["gaps"] += 1
+                    check_starved(now)
                     continue
                 if gaps and room.last is not None and scan.received_at-room.last > .35:
                     # Wheels were held at zero. Start a fresh registration
                     # keyframe after the pause rather than crossing stale scans.
                     room.last = room.reference = room.anchor = None
+                if gap_started is not None and turning_at is not None:
+                    # A data pause holds the wheels at zero, so it must not
+                    # use up the alignment budget (as for the stall timer).
+                    turning_at += now - gap_started
                 gaps = 0
                 gap_started = None
                 room.observe(scan)
@@ -156,8 +237,10 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             raise Lost("Interrupted")
                         if clock()-start >= seconds or clock()-sweep.started > .32:
                             raise Lost("Start expired")
+                        arm_sent = clock()  # the ESP32 lease starts when it accepts the arm
                         client.arm(expected_epoch=epoch)
                         armed = True
+                        link = dict(confirmed_sent=arm_sent, failed=False, last=(0, 0))
                 if armed:
                     if max(abs(left), abs(right)) > 12:
                         raise Lost("Command exceeds indoor cap")
@@ -168,7 +251,10 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                             reason = "Time limit"
                             break
                         raise Lost("Command expired")
-                    send_wheels(client, sample, left, right, clock)
+                    send_wheels(client, sample, left, right, clock, link)
+                    if left or right:
+                        still_since = now
+                        window.update(sweeps=0, gaps=0)
                     if left or right:
                         moving_since = now
                     if min(left, right) <= 0:
@@ -183,6 +269,9 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                 if previous != state or room.frames % 10 == 0:
                     emit(record)
                 previous = state
+                if not (left or right):
+                    # After the trace row, so the last sweep is always recorded.
+                    check_starved(now)
                 if getattr(room, "finished", False):
                     reason = state
                     break
@@ -190,6 +279,9 @@ def run(reader, room, seconds, pose, folder, client=None, epoch=None,
                     room.save(folder)
             if not room.frames:
                 raise Lost("No usable scan")
+            if client and not armed and reason == "Time limit":
+                # Distinguish a run that never started from a completed one.
+                reason = f"Time limit before the run started (phase {getattr(room, 'phase', 'unknown')})"
     except (ControlError, OSError, ValueError) as error:
         reason, result = str(error), 1
     finally:

@@ -14,7 +14,9 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from argus_avoidance.follow import ControlError
 from argus_avoidance.c1 import Sweep
-from argus_avoidance.usb_bridge import BridgeHandler, claim_phone_start, load_roam_args
+from argus_avoidance.usb_bridge import (BridgeHandler, claim_phone_start, drive_active,
+                                        load_roam_args, poll_health, poll_state,
+                                        HEALTH_FAILURE_LIMIT)
 
 
 class Controller:
@@ -56,11 +58,27 @@ class USBBridgeTests(unittest.TestCase):
         self.assertEqual(self.server.controller.calls[1][1]["seq"], "1")
 
     def test_late_drive_never_reaches_serial_port(self):
-        with mock.patch("argus_avoidance.usb_bridge.time", monotonic=mock.Mock(side_effect=[1., 1.1])):
+        with mock.patch("argus_avoidance.usb_bridge.time", monotonic=mock.Mock(side_effect=[1., 1.16])):
             with self.assertRaises(urllib.error.HTTPError) as error:
                 self.call("/auto/drive", b"session=a&seq=1&l=5&r=5")
         self.assertEqual(error.exception.code, 503)
         self.assertEqual(self.server.controller.calls, [])
+
+    def test_drive_survives_one_health_poll_wait(self):
+        # A health poll holds the port for up to ~75 ms; that must not
+        # reject the drive queued behind it.
+        with mock.patch("argus_avoidance.usb_bridge.time", monotonic=mock.Mock(side_effect=[1., 1.09])):
+            with self.call("/auto/drive", b"session=a&seq=1&l=5&r=5") as response:
+                self.assertEqual(response.status, 204)
+        self.assertEqual(self.server.controller.calls[0][0], "/auto/drive")
+
+    def test_recent_drive_defers_health_poll(self):
+        with self.call("/auto/drive", b"session=a&seq=1&l=5&r=5"):
+            pass
+        sent = self.server.last_drive
+        self.assertTrue(drive_active(self.server, sent + .1))
+        self.assertFalse(drive_active(self.server, sent + 1.))
+
 
     def test_rejection_status_survives_transport(self):
         self.server.controller.fail = True
@@ -193,6 +211,60 @@ class USBBridgeTests(unittest.TestCase):
         child.poll.return_value = None
         self.assertIs(claim_phone_start(self.server.controller, state, child, launch), child)
         launch.assert_not_called()
+
+
+class HealthPollTests(unittest.TestCase):
+    def test_missed_polls_are_tolerated_until_the_limit(self):
+        def late():
+            raise ControlError("ESP32 serial state reply timed out")
+        failures = 0
+        for _ in range(HEALTH_FAILURE_LIMIT - 1):
+            state, failures = poll_health(late, failures)
+            self.assertIsNone(state)
+        state, failures = poll_health(lambda: {"mode": "auto"}, failures)
+        self.assertEqual((state, failures), ({"mode": "auto"}, 0))
+        for _ in range(HEALTH_FAILURE_LIMIT - 1):
+            _, failures = poll_health(late, failures)
+        with self.assertRaises(ControlError):
+            poll_health(late, failures)
+
+    def test_rejected_display_frame_falls_back_to_state(self):
+        controller = mock.Mock()
+        controller.request.side_effect = [ControlError("bad map", 400), {"mode": "stopped"}]
+        sweep = mock.Mock(started=0.)
+        hub = mock.Mock(latest=sweep, front_deg=7.5)
+        with mock.patch("argus_avoidance.usb_bridge.time", monotonic=mock.Mock(return_value=.1)), \
+                mock.patch("argus_avoidance.usb_bridge.map_frame", return_value=bytes(80)):
+            self.assertEqual(poll_state(controller, hub, True), {"mode": "stopped"})
+        self.assertEqual(controller.request.call_args_list[-1].args, ("/state",))
+        controller.request.side_effect = [ControlError("lost", 503)]
+        with mock.patch("argus_avoidance.usb_bridge.time", monotonic=mock.Mock(return_value=.1)), \
+                mock.patch("argus_avoidance.usb_bridge.map_frame", return_value=bytes(80)):
+            with self.assertRaises(ControlError):
+                poll_state(controller, hub, True)
+
+
+class ReplyClassificationTests(unittest.TestCase):
+    """A garbled reply is a protocol fault (502), never a skippable lost reply (503)."""
+
+    def test_garbled_or_oversized_http_reply_is_not_a_lost_reply(self):
+        from argus_avoidance.follow import ESP32AutoClient
+        client = ESP32AutoClient("http://127.0.0.1:9", timeout=.1)
+        for body in (b"{", b"x" * 4097):
+            response = mock.MagicMock()
+            response.__enter__.return_value.read.return_value = body
+            with self.subTest(len(body)), mock.patch("urllib.request.urlopen", return_value=response):
+                with self.assertRaises(ControlError) as error:
+                    client.request("/auto/drive", {"seq": 1})
+                self.assertEqual(error.exception.status, 502)
+
+    def test_unreachable_esp32_is_a_lost_reply(self):
+        from argus_avoidance.follow import ESP32AutoClient
+        client = ESP32AutoClient("http://127.0.0.1:9", timeout=.1)
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaises(ControlError) as error:
+                client.request("/auto/drive", {"seq": 1})
+        self.assertEqual(error.exception.status, 503)
 
 
 if __name__ == "__main__":

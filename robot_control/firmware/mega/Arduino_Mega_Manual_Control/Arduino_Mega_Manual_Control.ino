@@ -58,6 +58,10 @@ struct CommandParser {
   byte length = 0;
   bool collecting = false;
   bool discarding = false;
+  // Single-letter drive commands (F B L R 1 2) are for USB bench tests only.
+  // On the ESP32 link a lost 'M' would turn "M:12,12" into '1' and '2',
+  // which drive at 50%. That link accepts only M: frames and S/X.
+  bool allowLegacy = false;
 };
 
 CommandParser usbParser;
@@ -215,7 +219,7 @@ void handleInput(CommandParser &p, char c) {
     p.collecting = true;
     p.length = 0;
 
-  } else {
+  } else if (p.allowLegacy || c == 'S' || c == 'X') {
     handleSingleCommand(c);
   }
 }
@@ -233,6 +237,7 @@ void readCommands(Stream &port,
 void setup() {
   Serial.begin(115200);
   Serial1.begin(9600);
+  usbParser.allowLegacy = true;
 
   leftMotor.setMaxSpeed(MAX_STEP_RATE);
   rightMotor.setMaxSpeed(MAX_STEP_RATE);

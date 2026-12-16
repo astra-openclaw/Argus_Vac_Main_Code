@@ -14,9 +14,9 @@ const drawnArcs = [];
 const elements = new Map();
 const response = (value, status = 200) => ({ok: status < 400, json: async () => value});
 function deferred() {
-  let resolve;
-  const promise = new Promise(accept => {resolve = accept;});
-  return {promise, resolve};
+  let resolve, reject;
+  const promise = new Promise((accept, fail) => {resolve = accept; reject = fail;});
+  return {promise, resolve, reject};
 }
 function element(id) {
   if (!elements.has(id)) elements.set(id, {
@@ -150,6 +150,21 @@ async function main() {
   await roamStart;
   assert.equal(evaluate('followToken'), '5555555555555555');
   assert.equal(evaluate('modeLabel.textContent'), 'Lidar roaming requested');
+  // One dropped heartbeat must not end the run; a refusal from the robot must.
+  const dropped = evaluate('sendHeartbeat()');
+  assert.equal(posts.at(-1).url, '/follow/heartbeat');
+  posts.at(-1).reject(new TypeError('Failed to fetch'));
+  await dropped;
+  assert.equal(evaluate('followToken'), '5555555555555555');
+  const accepted = evaluate('sendHeartbeat()');
+  posts.at(-1).resolve({ok: true, status: 204, json: async () => ({})});
+  await accepted;
+  assert.equal(evaluate('heartbeatMisses'), 0);
+  const refused = evaluate('sendHeartbeat()');
+  posts.at(-1).resolve(response({}, 409));
+  await refused;
+  assert.equal(evaluate('followToken'), '');
+  evaluate('followToken = "5555555555555555"');
   const showMap = evaluate('refreshLidar()');
   assert.equal(lidars.length, 1);
   const bins = '14' + '00'.repeat(17) + '0A' + '00'.repeat(53);

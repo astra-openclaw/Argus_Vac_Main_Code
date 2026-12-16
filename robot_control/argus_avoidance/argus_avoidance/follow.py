@@ -38,13 +38,17 @@ class ESP32AutoClient:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 payload = response.read(4097)
                 if len(payload) > 4096:
-                    raise ControlError("Unexpectedly large control response")
+                    raise ControlError("Unexpectedly large control response", 502)
                 return json.loads(payload) if payload else None
         except urllib.error.HTTPError as error:
             if error.code == 409:
                 raise ControlError("Control session ended or another operator took over", 409) from None
             raise ControlError(f"ESP32 rejected the request (HTTP {error.code})", error.code) from None
-        except (OSError, ValueError, urllib.error.URLError):
+        except ValueError:
+            # A garbled reply is a protocol fault, not a lost reply (503):
+            # callers must never skip it as a transient failure.
+            raise ControlError("Invalid ESP32 control reply", 502) from None
+        except (OSError, urllib.error.URLError):
             raise ControlError("ESP32 control connection failed") from None
 
     def arm(self, expected_epoch=None):

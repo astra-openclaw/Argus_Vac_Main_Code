@@ -283,6 +283,52 @@ class CornerTests(unittest.TestCase):
         with self.assertRaisesRegex(Lost, "Recovery timed out"):
             room.command()
 
+    def _pause_and_resume(self, room):
+        room.scan_paused()
+        for _ in range(2):
+            room.last += .2
+            self.assertEqual(room.command(), (0, 0, "Confirm fresh scans"))
+        room.last += .1
+        return room.command()
+
+    @patch("argus_avoidance.corner.time.monotonic", return_value=0.)
+    def test_backout_only_discounts_holds_during_reverse(self, clock):
+        room = self._following_room()
+        room.wall_normal = room.wall_offset = None
+        self.assertTrue(room._try_recover())
+        room.points = self._wall_points()
+        self.assertEqual(self._pause_and_resume(room)[2], "Recover")
+        room._enter_backout()
+        self.assertEqual(self._pause_and_resume(room)[2], "Backing out")
+        room.last += 5.8
+        self.assertEqual(room.command()[2], "Backing out")
+        room.last += .3
+        self.assertEqual(room.command(), (0, 0, "Checking wall"))
+
+    @patch("argus_avoidance.corner.time.monotonic", return_value=0.)
+    def test_recovery_budget_spans_arc_and_reverse(self, clock):
+        room = self._following_room()
+        room.wall_normal = room.wall_offset = None
+        self.assertTrue(room._try_recover())
+        room.points = self._wall_points()
+        self.assertEqual(self._pause_and_resume(room)[2], "Recover")
+        room.last += 10.
+        room._enter_backout()
+        room.last += 1.8
+        self.assertEqual(room.command()[2], "Backing out")
+        room.last += .3
+        with self.assertRaisesRegex(Lost, "Recovery timed out"):
+            room.command()
+
+    def test_recovery_reserve_hold_still_times_out(self):
+        room = self._following_room()
+        self.assertTrue(room._try_recover())
+        room.points = np.array([[.2, 0.]])
+        self.assertEqual(room.command(), (0, 0, "Recover"))
+        room.last += 12.1
+        with self.assertRaisesRegex(Lost, "Recovery timed out"):
+            room.command()
+
     def test_reverse_plant_recovers_from_blocked_arc(self):
         # Faithful reverse plant: park in Recover with a corridor
         # obstruction ahead and clear room astern. The back-out must
@@ -590,13 +636,90 @@ class CornerTests(unittest.TestCase):
         self.assertEqual(room.phase, "Straighten")
         self.assertEqual(out[:2], (0, 0))
 
-    def test_alignment_times_out_without_progress(self):
+    def _straightening_room(self):
         room = CornerRoom()
         for i in range(5):
             room.observe(sweep(i, side=.30, yaw=-.16).scan(*POSE))
-            room.command()
-        room.last += 7.1
+            out = room.command()
+        self.assertEqual(room.phase, "Straighten")
+        self.assertEqual(out[:2], (4, 10))
+        return room
+
+    @patch("argus_avoidance.corner.time.monotonic")
+    def test_straighten_survives_periodic_partial_scans(self, clock):
+        # Missing bin 22 every third scan, as in the runner: no observe
+        # on a partial, then two complete sweeps held at zero.
+        room = CornerRoom()
+        for i in range(80):
+            clock.return_value = i * .1
+            sample = sweep(i, side=.30, yaw=-.16,
+                           change=(22, math.nan) if i in range(7, 77, 3) else None)
+            if math.isnan(sample.ranges[22]):
+                room.scan_paused()
+                continue
+            room.observe(sample.scan(*POSE))
+            expected = (4, 10) if i in (4, 5, 6, 79) else (0, 0)
+            self.assertEqual(room.command()[:2], expected, i)
+        # The three preceding requests still cost .3 s, including the
+        # interval from the final motion command to the first partial.
+        room.last += 6.75
         with self.assertRaisesRegex(Lost, "alignment timed out"):
+            room.command()
+
+    def test_straighten_wall_fit_pause_but_not_hazard_suspends_timer(self):
+        for fit_failed in (True, False):
+            with self.subTest(fit_failed=fit_failed):
+                room = self._straightening_room()
+                points = room.points
+                room.last += 6.9
+                if fit_failed:
+                    room.points = np.array([[1., 0.], [-1., 0.]])
+                    self.assertEqual(room.command(), (0, 0, "Confirming wall"))
+                else:
+                    room.points = np.vstack((points, [.4, -.2]))
+                    self.assertEqual(room.command()[:2], (0, 0))
+                room.last += .2
+                room.points = points
+                if fit_failed:
+                    self.assertEqual(room.command()[:2], (4, 10))
+                else:
+                    with self.assertRaisesRegex(Lost, "alignment timed out"):
+                        room.command()
+
+    def test_alignment_times_out_without_progress(self):
+        room = self._straightening_room()
+        for i in range(5, 74):
+            room.observe(sweep(i, side=.30, yaw=-.16).scan(*POSE))
+            self.assertEqual(room.command()[:2], (4, 10))
+        room.observe(sweep(75, side=.30, yaw=-.16).scan(*POSE))
+        with self.assertRaisesRegex(Lost, "alignment timed out"):
+            room.command()
+
+    def test_straighten_hard_limit_during_fresh_scan_holds(self):
+        room = self._straightening_room()
+        for i in range(1, 105):
+            room.scan_paused()
+            room.last = room.straighten_start + i * .2
+            self.assertEqual(room.command(), (0, 0, "Confirm fresh scans"))
+        room.scan_paused()
+        room.last = room.straighten_start + 21.1
+        with self.assertRaisesRegex(Lost, "Straighten data hold limit"):
+            room.command()
+
+    @patch("argus_avoidance.corner.time.monotonic", return_value=0.)
+    def test_pivot_pauses_but_keeps_spent_turn_time(self, clock):
+        room = CornerRoom()
+        room.phase = "Check exit"
+        for i in range(4):
+            room.observe(sweep(i, side=.36, front=.65).scan(*POSE))
+            room.grid.fill(-3)
+            room.command()
+        self.assertEqual(room.phase, "Pivot")
+        room.last += 22.8
+        self.assertEqual(room.command()[:2], (10, -10))
+        self.assertEqual(self._pause_and_resume(room)[:2], (10, -10))
+        room.last += .3
+        with self.assertRaisesRegex(Lost, "turn not converging"):
             room.command()
 
     def test_open_space_bad_start_and_lost_fit(self):
