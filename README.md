@@ -24,6 +24,10 @@ The Orange Pi ran [df71dbe](https://github.com/minesoil/Argus_Vac_Main_Code/comm
 
 The [field report and room coverage proposal](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/progress/2026-12-16-navigation.md) compares the recorded motion with the simulation. The proposed navigation changes remain unimplemented.
 
+## December 17 prototype roadmap
+
+[Canonical V1 build plan, bill of materials and acceptance tests](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/V1-BUILD-PLAN.md). Navigation and physical obstacle-stop validation remain P0. The proposed Pi-hosted website must preserve ESP32 command ownership, session/sequence validation, stop latch and watchdog semantics before a direct Mega cutover. Wi-Fi, camera and remote-access decisions are documented as planned, not implemented. The ESP32 remains the current controller and rollback path.
+
 ## Project records
 
 [Manual and build history](https://github.com/minesoil/Argus.vac-manual) · [Corner demo](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/argus_avoidance/CORNER-DEMO.md)
