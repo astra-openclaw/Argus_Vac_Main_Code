@@ -26,7 +26,7 @@ The [field report and room coverage proposal](https://github.com/minesoil/Argus.
 
 ## December 17 prototype roadmap
 
-[Canonical V1 build plan, bill of materials and acceptance tests](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/V1-BUILD-PLAN.md). Navigation and physical obstacle-stop validation remain P0. The proposed Pi-hosted website must preserve ESP32 command ownership, session/sequence validation, stop latch and watchdog semantics before a direct Mega cutover. Wi-Fi, camera and remote-access decisions are documented as planned, not implemented. The ESP32 remains the current controller and rollback path.
+[Canonical V1 build plan, bill of materials and acceptance tests](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/V1-BUILD-PLAN.md). Navigation and physical obstacle-stop validation remain P0. V1 now prioritizes a small reactive coverage controller and verified local clearance over exact corner execution or global SLAM; preserve existing safeguards and rollback, and compare measured coverage. No new controller is implemented yet. The [printable cleaning assembly plan](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/V1-PRINTABLE-VACUUM.md) defers the roller and minimizes purchases. The proposed Pi-hosted website must preserve ESP32 command ownership, session/sequence validation, stop latch and watchdog semantics before a direct Mega cutover. Wi-Fi, camera and remote-access decisions are documented as planned, not implemented. The ESP32 remains the current controller and rollback path.
 
 ## Project records
 
