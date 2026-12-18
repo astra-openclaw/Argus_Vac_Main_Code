@@ -21,3 +21,28 @@ Doorway | 23.77% | 53.39%
 Dining | 30.96% | 29.66%
 
 All nine ended by timer with no sampled contact. None met 70%. The 0.16 m/s speed and strip width permit only 7.68 m² of straight-line traversal in five minutes even without pauses or overlap. Report time, area, speed and width together. Physical calibration still required.
+
+## Recent-path experiments (opt-in)
+
+Add --policy memory, --policy adaptive or --policy wide to the command above.
+Memory integrates synthetic travel and turn increments (not the world position
+or simulated yaw drift). Its last 900 travel samples expire after at most 90 s.
+When forward is unavailable, recent track overlap penalizes a heading.
+Adaptive also scores clearance, range and turn cost at 45, 65, 90, 115, 140
+and 165 degrees per side; wide adds 25 and 180. The same scan gate independently
+rejects inadmissible preferences. No clearance thresholds changed.
+
+Three matched seeds per layout, arithmetic means including incomplete runs:
+
+Policy | Lounge % | Doorway % | Dining % | Overall % | Repeat % | Incomplete
+---|---:|---:|---:|---:|---:|---:
+Baseline | 21.32 | 23.77 | 30.96 | 25.35 | 49.22 | 0/9
+Memory | 21.96 | 31.00 | 26.55 | 26.50 | 40.84 | 4/9
+Adaptive | 36.03 | 26.38 | 33.39 | 31.93 | 36.19 | 2/9
+Wide | 38.82 | 26.38 | 27.42 | 30.88 | 33.00 | 2/9
+
+No sampled contacts. Adaptive stopped in doorway seed 1 and lounge seed 2;
+wide stopped in doorway seed 1 and dining seed 3. Early endings also reduce
+opportunities for repeats. These development layouts are not a held-out test.
+Keep baseline as default. Investigate approach clearance for a subsequent pivot
+before changing any recovery behavior. Do not relax the current gate.

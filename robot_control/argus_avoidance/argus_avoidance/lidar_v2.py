@@ -70,13 +70,16 @@ class LidarNavigator:
 
     def step(self, now, sweep=None, *, start=False, stopped=False, reset=False,
              cancel=False, fault=False, progress=False, complete=False, turn_done=False,
-             left_deg=90., right_deg=90.):
+             left_deg=90., right_deg=90., preferred=None):
         """Angles are candidate remaining rotations relative to this sweep.
 
         Supply updated angles during a turn; this layer does not estimate yaw.
         The example quarter turns are not a requirement to execute a corner.
         """
         self.observation = obs = self._read(now, sweep, left_deg, right_deg)
+        if type(preferred) is str and preferred in obs.routes:
+            order = (preferred,) + tuple(r for r in obs.routes if r != preferred)
+            self.observation = obs = Observation(obs.reason, order, obs.bounds)
         return self.navigator.step(
             now, scan_id=self._sequence if obs.bounds else None, routes=obs.routes,
             start=start, stopped=stopped, reset=reset, cancel=cancel, fault=fault,

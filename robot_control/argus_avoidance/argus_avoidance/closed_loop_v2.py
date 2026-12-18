@@ -11,6 +11,7 @@ from .lidar_v2 import LidarNavigator
 from .mission_v2 import Supervisor
 from .rooms_v2 import ROOMS, Sensor
 from .score_v2 import Scorer
+from .recent_v2 import Trail
 
 BODY = Envelope(.22, .18, .19, .04, .32)
 DT = .2
@@ -22,7 +23,8 @@ def approach(value, target, limit):
     return value + min(limit, max(-limit, target-value))
 
 
-def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=()):
+def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
+        policy='baseline'):
     """Five decisions/s; perfect simulated standstill, turn and translation feedback."""
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
@@ -30,6 +32,12 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=()):
                          front_deg=7.5, x=.08, y=0)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide'):
+        raise ValueError('Unknown policy')
+    trail = Trail()
+    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide') else (angle,)
+    if policy == 'wide':
+        angles += (25, 180)
     gap = score.update((x, y, yaw))
     speed = omega = distance = 0.
     pending = None
@@ -48,14 +56,19 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=()):
         # Stop early for queued command and angular deceleration.
         done = target is not None and remaining <= math.degrees(
             abs(omega)*DT + omega**2/(2*4.0)) + 1.
+        left = right = angle
+        preferred = None
+        if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0:
+            preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles)
         state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0,
                          progress=progress, turn_done=done,
-                         left_deg=max(.1, remaining) if turning == 'left' else angle,
-                         right_deg=max(.1, remaining) if turning == 'right' else angle)
+                         left_deg=max(.1, remaining) if turning == 'left' else left,
+                         right_deg=max(.1, remaining) if turning == 'right' else right,
+                         preferred=preferred)
         command = nav.navigator.direction
         if state == 'REORIENT':
             if target is None:
-                target = yaw + math.radians(angle)*(1 if command == 'left' else -1)
+                target = yaw + math.radians(left if command == 'left' else -right)
         else:
             target = None
         if previous != state:
@@ -81,6 +94,9 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=()):
             delta = (omega + .02*speed)*h
             x += speed*h*math.cos(yaw+delta/2)
             y += speed*h*math.sin(yaw+delta/2)
+            if policy != 'baseline':
+                # Estimated wheel travel; unmodelled steering drift is NOT supplied.
+                trail.advance(now+(j+1)*h, speed*h, omega*h)
             yaw += delta
             distance += speed*h
             gap = score.update((x,y,yaw))
@@ -94,7 +110,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=()):
         progress = distance-before > .01
     else:
         raise RuntimeError('No terminal state')
-    result = dict(room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
+    result = dict(policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
                   outcome=state, elapsed=trace[-1]['t'], distance_m=round(distance,3),
                   transitions=dict(transitions), **score.report())
     return dict(room=asdict(room), envelope=asdict(BODY), result=result, trace=trace)
@@ -108,8 +124,9 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide'), default='baseline')
     a = p.parse_args()
-    trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle)
+    trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy)
     if a.output:
         a.output.write_text(json.dumps(trial, allow_nan=False))
     print(json.dumps(trial['result']))
