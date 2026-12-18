@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from .clearance_v2 import Envelope
+from .delay_v2 import DelayBudget
 from .lidar_v2 import LidarNavigator
 from .mission_v2 import Supervisor
 from .rooms_v2 import ROOMS, Sensor
@@ -27,7 +28,7 @@ def approach(value, target, limit):
 
 
 def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
-        policy='baseline', stress='nominal'):
+        policy='baseline', stress='nominal', delay_aware=False):
     """Five decisions/s. Stress changes plant and feedback, never controller limits."""
     if stress not in ('nominal', 'slip', 'lag', 'combined'):
         raise ValueError('Unknown stress condition')
@@ -44,6 +45,9 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
     x, y, yaw = room.start
     if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery'):
         raise ValueError('Unknown policy')
+    if delay_aware and policy != 'recovery':
+        raise ValueError('Delay candidate requires recovery policy')
+    budget = DelayBudget() if delay_aware else None
     trail = Trail()
     history = HeadingHistory() if policy == 'recovery' else None
     angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive', 'recovery') else (angle,)
@@ -65,9 +69,11 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         turning = nav.navigator.direction
         sign = 1 if turning == 'left' else -1
         remaining = angle if target is None else math.degrees(target-estimated_yaw)*sign
+        if budget:
+            nav.pivot_travel = max(PIVOT_TRAVEL, budget.reserve)
         # Stop early for queued command and angular deceleration.
         done = target is not None and remaining <= math.degrees(
-            abs(omega)*DT + omega**2/(2*4.0)) + 1.
+            budget.turn_tail(omega) if budget else abs(omega)*DT + omega**2/(2*4.0)) + 1.
         left = right = angle
         preferred = None
         if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0 and not any(pending):
@@ -78,6 +84,8 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                          right_deg=max(.1, remaining) if turning == 'right' else right,
                          preferred=preferred)
         command = nav.navigator.direction
+        if budget:
+            budget.observe(now, command, speed != 0 or omega != 0)
         if state == 'REORIENT':
             if target is None:
                 if history is not None:
@@ -90,6 +98,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         previous = state
         trace.append(dict(t=now, pose=[x,y,yaw], state=state, direction=command,
                           heading_estimate=estimated_yaw, queued=list(pending),
+                          delay_s=budget.delay if budget else None,
                           ranges=[r if math.isfinite(r) else None for r in sweep.ranges] if sweep else None,
                           reason=nav.observation.reason, clearance=gap, pivot_gap=nav.reserve))
         if gap <= 0:
@@ -132,7 +141,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         progress = measured > .01
     else:
         raise RuntimeError('No terminal state')
-    result = dict(stress=stress, policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
+    result = dict(delay_aware=delay_aware, stress=stress, policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
                   outcome=state, elapsed=trace[-1]['t'], distance_m=round(distance,3),
                   transitions=dict(transitions), **score.report())
     return dict(room=asdict(room), envelope=asdict(BODY), result=result, trace=trace)

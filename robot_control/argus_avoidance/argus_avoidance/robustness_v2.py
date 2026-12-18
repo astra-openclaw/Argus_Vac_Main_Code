@@ -13,8 +13,8 @@ SEEDS = (41, 73)
 
 
 def trial(item):
-    folder, case, seed, profile = item
-    record = run(CASES[case], seed=seed, policy='recovery', stress=profile)
+    folder, case, seed, profile, aware = item
+    record = run(CASES[case], seed=seed, policy='recovery', stress=profile, delay_aware=aware)
     out = folder / f'{case}-{seed}-{profile}.json'
     out.write_text(json.dumps(record, allow_nan=False))
     result = record['result']
@@ -24,9 +24,9 @@ def trial(item):
                                'distance_m', 'reachable_cells')}
 
 
-def benchmark(folder, workers):
+def benchmark(folder, workers, aware=False):
     folder.mkdir(parents=True, exist_ok=False)
-    jobs = [(folder, case, seed, profile) for case in sorted(CASES)
+    jobs = [(folder, case, seed, profile, aware) for case in sorted(CASES)
             for seed in SEEDS for profile in PROFILES]
     with ProcessPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(trial, jobs))
@@ -44,5 +44,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('--workers', type=int, default=8)
+    parser.add_argument('--delay-aware', action='store_true')
     args = parser.parse_args()
-    benchmark(args.folder, args.workers)
+    benchmark(args.folder, args.workers, args.delay_aware)

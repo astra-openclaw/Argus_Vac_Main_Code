@@ -114,3 +114,26 @@ No sampled contacts; smallest gap 5.04 cm. In 18 incomplete runs the last
 18 seconds included at least four entries to REORIENT. This is a symptom,
 not proof of one root cause. Prioritize measuring command response and turn
 overshoot. No claim of hardware readiness or real-world safety.
+
+## Delay-aware candidate (offline, opt-in)
+
+The checked-in Mega sketch uses setSpeed/runSpeed plus its own 4500
+microsteps/s² ramp at nominal 10 ms ticks. Run check_offline.py from the
+parent directory for the simulated clock check (speed stub, not step timing).
+At 35% the rate reaches 1225 in 280 ms; sign reversal takes 550 ms.
+A drive zero ramps down; S requests zero immediately. ESP32 steady-state
+output cadence is 100 ms. None of these is a physical stop measurement.
+
+Run python -m argus_avoidance.robustness_v2 NEW_DIRECTORY --delay-aware.
+Same profiles, seeds, starts and limits. Observe first wheel movement after
+a rest request, conservatively starting with two queued ticks. Assume the
+benchmark's fixed lag-to-deceleration relationship; update predicted angular
+travel and enlarge the forward reserve for lag. This is not a calibrated
+hardware model. No simulator dynamics were retuned to match the Mega sketch.
+
+48 matched trials: timer 29 to 36; incomplete 19 to 12. Nominal 10 to 10,
+slip 9 to 9, lag 3 to 8, combined 7 to 9 (12 per condition). Mean traversal
+17.76% to 21.24%; repeats 36.34% to 38.53%. No sampled contact, smallest
+gap 5.66 cm. Regression: office-b seed 73 combined now incomplete.
+Confirm installed firmware and measure command receipt, step timing and
+actual motion separately before attributing lag or changing acceleration.
