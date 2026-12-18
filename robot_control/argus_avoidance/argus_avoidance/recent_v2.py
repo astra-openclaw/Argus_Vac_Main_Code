@@ -3,6 +3,7 @@ from collections import deque
 import math
 
 from .clearance_v2 import clearance
+from .pivot_v2 import pivot_gap
 
 
 class Trail:
@@ -40,16 +41,17 @@ class Trail:
                 hits.add(int((along-.15)*10))
         return len(hits) / 10
 
-    def suggest(self, now, sweep, pose, envelope, angles):
+    def suggest(self, now, sweep, pose, envelope, angles, pivot_travel=None):
         """Rank exit probes only; the adapter rechecks the chosen candidates."""
         if sweep is None or len(sweep.ranges) != 72 or not all(
                 math.isfinite(v) and .05 <= v <= 12 for v in sweep.ranges):
             return None, angles[0], angles[0]
         scan = sweep.scan(*pose)
+        preserve = pivot_travel is not None and pivot_gap(scan, envelope, pivot_travel) <= 0
         best = {}
         for deg in angles:
             bounds = clearance(scan, envelope, left_deg=deg, right_deg=deg)
-            if bounds['forward'] > 0:
+            if bounds['forward'] > 0 and not preserve:
                 return None, angles[0], angles[0]
             for side, sign in [('left', 1), ('right', -1)]:
                 if bounds[side] <= 0:

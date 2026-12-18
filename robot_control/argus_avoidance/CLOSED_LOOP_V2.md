@@ -46,3 +46,23 @@ wide stopped in doorway seed 1 and dining seed 3. Early endings also reduce
 opportunities for repeats. These development layouts are not a held-out test.
 Keep baseline as default. Investigate approach clearance for a subsequent pivot
 before changing any recovery behavior. Do not relax the current gate.
+
+## Predictive pivot reserve (opt-in)
+
+Use --policy predictive with --seed 1 through 6 per room. The adaptive policy
+now has an optional additional forward veto. Reserve the disk traced by the
+furthest body corner plus margin at every axle position up to 11.53 cm ahead:
+0.16 m/s times two 0.2 s periods (next decision and queued command), plus
+v²/(2a) at 0.6 m/s² and a synthetic 3 cm allowance. Midpoint spacing is at
+most 1 cm; subtract half the spacing from the measured sector distance.
+This assumes straight travel and static sectors. It neither guarantees an
+exit after rotation nor models real braking. Existing clearance checks apply.
+
+Seeds 1–3: all nine reached the timer, including doorway 1 and lounge 2.
+Mean coverage 32.97% vs adaptive 31.93%; repeat entries 35.96% vs 36.19%.
+Lounge 36.27%, doorway 34.52%, dining 28.11% (adaptive dining: 33.39%).
+Seeds 4–6: seven of nine reached the timer. Lounge 5 and dining 5 ended
+INCOMPLETE after repeated turns without translation at 252.6 and 270.6 s.
+No sampled contacts in 18 predictive trials. These are new noise sequences
+in the same layouts, not new environments. Keep opt-in. Next test: penalize
+repeated headings when turns yield no translation, retaining the deadline.

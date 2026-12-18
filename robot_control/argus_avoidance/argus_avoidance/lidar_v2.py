@@ -5,6 +5,7 @@ import math
 from .c1 import Sweep
 from .clearance_v2 import Envelope, clearance
 from .navigation_v2 import Navigator
+from .pivot_v2 import pivot_gap
 
 
 def _number(x):
@@ -24,13 +25,18 @@ class LidarNavigator:
     Supply a measured envelope, including stopping travel in horizon, and
     calibrated C1 pose. These are offline hypotheses, never wheel permission.
     """
-    def __init__(self, supervisor, envelope, *, front_deg, x, y, max_age=.30):
+    def __init__(self, supervisor, envelope, *, front_deg, x, y, max_age=.30, pivot_travel=None):
         if not isinstance(envelope, Envelope) or not all(
                 _number(v) for v in (front_deg, x, y, max_age)):
             raise ValueError('Invalid C1 profile')
         if not (-180 <= front_deg <= 180 and 0 < max_age <= .30 and
                 -envelope.rear < x < envelope.front and abs(y) < envelope.half_width):
             raise ValueError('Invalid sensor pose or age limit')
+        if pivot_travel is not None and not (
+                _number(pivot_travel) and 0 < pivot_travel <= envelope.horizon):
+            raise ValueError('Invalid pivot travel')
+        self.pivot_travel = pivot_travel
+        self.reserve = None
         self.navigator = Navigator(supervisor)
         self.envelope = envelope
         self.pose = front_deg, x, y
@@ -40,6 +46,7 @@ class LidarNavigator:
         self.observation = Observation('missing')
 
     def _read(self, now, sweep, left_deg, right_deg):
+        self.reserve = None
         if not isinstance(sweep, Sweep):
             return Observation('missing')
         if type(sweep.sequence) is not int or sweep.sequence <= self._sequence:
@@ -55,8 +62,12 @@ class LidarNavigator:
                 all(_number(r) and .05 <= r <= 12 for r in sweep.ranges)):
             return Observation('incomplete')
         try:
-            scores = clearance(sweep.scan(*self.pose), self.envelope,
+            scan = sweep.scan(*self.pose)
+            scores = clearance(scan, self.envelope,
                                left_deg=left_deg, right_deg=right_deg)
+            if self.pivot_travel is not None:
+                self.reserve = pivot_gap(scan, self.envelope, self.pivot_travel)
+                scores['forward'] = min(scores['forward'], self.reserve)
         except ValueError:
             return Observation('geometry')
         names = ('forward', 'left', 'right')

@@ -16,6 +16,8 @@ from .recent_v2 import Trail
 BODY = Envelope(.22, .18, .19, .04, .32)
 DT = .2
 SUBSTEPS = 5
+# Current decision interval + queued request + braking + 3 cm model allowance.
+PIVOT_TRAVEL = .16*(2*DT) + .16**2/(2*.6) + .03
 END = {'INCOMPLETE', 'TIMEOUT', 'FAULT_STOP', 'CANCELLED', 'COMPLETE'}
 
 
@@ -29,13 +31,14 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
     nav = LidarNavigator(Supervisor(seconds, 1., 18., 4, 1.6), BODY,
-                         front_deg=7.5, x=.08, y=0)
+                         front_deg=7.5, x=.08, y=0,
+                         pivot_travel=PIVOT_TRAVEL if policy == 'predictive' else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive'):
         raise ValueError('Unknown policy')
     trail = Trail()
-    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide') else (angle,)
+    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive') else (angle,)
     if policy == 'wide':
         angles += (25, 180)
     gap = score.update((x, y, yaw))
@@ -59,7 +62,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         left = right = angle
         preferred = None
         if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0:
-            preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles)
+            preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles, nav.pivot_travel)
         state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0,
                          progress=progress, turn_done=done,
                          left_deg=max(.1, remaining) if turning == 'left' else left,
@@ -76,7 +79,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         previous = state
         trace.append(dict(t=now, pose=[x,y,yaw], state=state, direction=command,
                           ranges=[r if math.isfinite(r) else None for r in sweep.ranges] if sweep else None,
-                          reason=nav.observation.reason, clearance=gap))
+                          reason=nav.observation.reason, clearance=gap, pivot_gap=nav.reserve))
         if gap <= 0:
             state = 'CONTACT'
             break
@@ -124,7 +127,7 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive'), default='baseline')
     a = p.parse_args()
     trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy)
     if a.output:
