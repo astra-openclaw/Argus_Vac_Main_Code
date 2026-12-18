@@ -41,13 +41,17 @@ class Trail:
                 hits.add(int((along-.15)*10))
         return len(hits) / 10
 
-    def suggest(self, now, sweep, pose, envelope, angles, pivot_travel=None):
+    def suggest(self, now, sweep, pose, envelope, angles, pivot_travel=None, history=None):
         """Rank exit probes only; the adapter rechecks the chosen candidates."""
         if sweep is None or len(sweep.ranges) != 72 or not all(
                 math.isfinite(v) and .05 <= v <= 12 for v in sweep.ranges):
             return None, angles[0], angles[0]
         scan = sweep.scan(*pose)
         preserve = pivot_travel is not None and pivot_gap(scan, envelope, pivot_travel) <= 0
+        if history is not None:
+            history.moved(self.x, self.y)
+            if history:
+                angles = (*angles, 25, 180)
         best = {}
         for deg in angles:
             bounds = clearance(scan, envelope, left_deg=deg, right_deg=deg)
@@ -65,6 +69,8 @@ class Trail:
                          - self.penalty(now, heading) - deg*.0006)
                 if len(angles) == 1:
                     value = bounds[side] - self.penalty(now, heading)
+                if history:
+                    value -= history.penalty(self.x, self.y, self.yaw + heading)
                 if side not in best or value > best[side][0]:
                     best[side] = value, deg
         preferred = max(best, key=lambda k: best[k][0], default=None)

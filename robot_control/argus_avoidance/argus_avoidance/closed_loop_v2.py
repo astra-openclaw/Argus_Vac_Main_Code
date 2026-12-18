@@ -12,6 +12,7 @@ from .mission_v2 import Supervisor
 from .rooms_v2 import ROOMS, Sensor
 from .score_v2 import Scorer
 from .recent_v2 import Trail
+from .oscillation_v2 import HeadingHistory
 
 BODY = Envelope(.22, .18, .19, .04, .32)
 DT = .2
@@ -32,13 +33,14 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         raise ValueError('Invalid trial')
     nav = LidarNavigator(Supervisor(seconds, 1., 18., 4, 1.6), BODY,
                          front_deg=7.5, x=.08, y=0,
-                         pivot_travel=PIVOT_TRAVEL if policy == 'predictive' else None)
+                         pivot_travel=PIVOT_TRAVEL if policy in ('predictive', 'recovery') else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery'):
         raise ValueError('Unknown policy')
     trail = Trail()
-    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive') else (angle,)
+    history = HeadingHistory() if policy == 'recovery' else None
+    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive', 'recovery') else (angle,)
     if policy == 'wide':
         angles += (25, 180)
     gap = score.update((x, y, yaw))
@@ -62,7 +64,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         left = right = angle
         preferred = None
         if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0:
-            preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles, nav.pivot_travel)
+            preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles, nav.pivot_travel, history)
         state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0,
                          progress=progress, turn_done=done,
                          left_deg=max(.1, remaining) if turning == 'left' else left,
@@ -71,6 +73,8 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         command = nav.navigator.direction
         if state == 'REORIENT':
             if target is None:
+                if history is not None:
+                    history.depart(trail.x, trail.y, trail.yaw)
                 target = yaw + math.radians(left if command == 'left' else -right)
         else:
             target = None
@@ -127,7 +131,7 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery'), default='baseline')
     a = p.parse_args()
     trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy)
     if a.output:

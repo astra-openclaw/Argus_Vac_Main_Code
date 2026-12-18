@@ -66,3 +66,20 @@ INCOMPLETE after repeated turns without translation at 252.6 and 270.6 s.
 No sampled contacts in 18 predictive trials. These are new noise sequences
 in the same layouts, not new environments. Keep opt-in. Next test: penalize
 repeated headings when turns yield no translation, retaining the deadline.
+
+## Oscillation recovery (offline, opt-in)
+
+Run --policy recovery with each room and seeds 1–6 (paired predictive)
+and 7–9 (additional noise). Store up to eight departure headings at a local
+odometry anchor. Penalize returns within 22.5 degrees and consider 25 and
+180 degree probes on subsequent turns. Clear on 12 cm estimated net displacement,
+not rotation. No changes to clearance, braking reserve or timing limits.
+
+Paired runs: predictive 16/18 reached timeout, recovery 18/18. Mean traversal
+31.69% to 32.77%, repeat entries 35.79% to 36.83%, including incomplete runs.
+Lounge 35.70 to 36.37%, doorway 33.69 to 33.06%, dining 25.69 to 28.89%.
+Both previous seed 5 failures now time out normally; paths diverge before
+the previous stalls, so this does not demonstrate escape from the exact poses.
+Seeds 7–9: 9/9 reached timeout, mean traversal 34.21%. Zero sampled contacts
+across all 27 recovery runs. New noise is not new geometry. Test unseen
+layouts and less ideal motion feedback before considering promotion.
