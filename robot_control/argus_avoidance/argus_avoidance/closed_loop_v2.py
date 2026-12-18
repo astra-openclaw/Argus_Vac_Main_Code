@@ -27,8 +27,14 @@ def approach(value, target, limit):
 
 
 def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
-        policy='baseline'):
-    """Five decisions/s; perfect simulated standstill, turn and translation feedback."""
+        policy='baseline', stress='nominal'):
+    """Five decisions/s. Stress changes plant and feedback, never controller limits."""
+    if stress not in ('nominal', 'slip', 'lag', 'combined'):
+        raise ValueError('Unknown stress condition')
+    slip = stress in ('slip', 'combined')
+    lag = stress in ('lag', 'combined')
+    accel, angular_accel = (.35, 2.5) if lag else (.6, 4.)
+
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
     nav = LidarNavigator(Supervisor(seconds, 1., 18., 4, 1.6), BODY,
@@ -45,7 +51,8 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         angles += (25, 180)
     gap = score.update((x, y, yaw))
     speed = omega = distance = 0.
-    pending = None
+    pending = [None] * (2 if lag else 1)
+    estimated_yaw = yaw
     target = None
     trace, transitions = [], Counter()
     previous = None
@@ -57,15 +64,15 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
             sweep = None
         turning = nav.navigator.direction
         sign = 1 if turning == 'left' else -1
-        remaining = angle if target is None else math.degrees(target-yaw)*sign
+        remaining = angle if target is None else math.degrees(target-estimated_yaw)*sign
         # Stop early for queued command and angular deceleration.
         done = target is not None and remaining <= math.degrees(
             abs(omega)*DT + omega**2/(2*4.0)) + 1.
         left = right = angle
         preferred = None
-        if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0:
+        if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0 and not any(pending):
             preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles, nav.pivot_travel, history)
-        state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0,
+        state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0 and not any(pending),
                          progress=progress, turn_done=done,
                          left_deg=max(.1, remaining) if turning == 'left' else left,
                          right_deg=max(.1, remaining) if turning == 'right' else right,
@@ -75,13 +82,14 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
             if target is None:
                 if history is not None:
                     history.depart(trail.x, trail.y, trail.yaw)
-                target = yaw + math.radians(left if command == 'left' else -right)
+                target = estimated_yaw + math.radians(left if command == 'left' else -right)
         else:
             target = None
         if previous != state:
             transitions[state] += 1
         previous = state
         trace.append(dict(t=now, pose=[x,y,yaw], state=state, direction=command,
+                          heading_estimate=estimated_yaw, queued=list(pending),
                           ranges=[r if math.isfinite(r) else None for r in sweep.ranges] if sweep else None,
                           reason=nav.observation.reason, clearance=gap, pivot_gap=nav.reserve))
         if gap <= 0:
@@ -89,23 +97,30 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
             break
         if state in END:
             break
-        # Only the previous tick's request reaches the simulated wheels.
-        linear = .16 if pending == 'forward' else 0.
-        spin = {'left': .8, 'right': -.8}.get(pending, 0.)
-        pending = command
+        pending.append(command)
+        applied = pending.pop(0)
+        linear = .16 if applied == 'forward' else 0.
+        spin = {'left': .8, 'right': -.8}.get(applied, 0.)
         h = DT/SUBSTEPS
-        before = distance
+        measured = 0.
         for j in range(SUBSTEPS):
-            speed = approach(speed, linear, .6*h)
-            omega = approach(omega, spin, 4.*h)
-            delta = (omega + .02*speed)*h
-            x += speed*h*math.cos(yaw+delta/2)
-            y += speed*h*math.sin(yaw+delta/2)
+            speed = approach(speed, linear, accel*h)
+            omega = approach(omega, spin, angular_accel*h)
+            # Scripted traction variation depends only on time, never map truth.
+            traction = .86 + .06*math.sin(.7*(now+j*h)) if slip else 1.
+            travel = speed*h*traction
+            delta = (.90*omega + .06*speed)*h if slip else (omega + .02*speed)*h
+            observed = speed*h*1.03 if slip else travel
+            measured += observed
+            turn = omega*h*(1.04 if slip else 1.)
+            x += travel*math.cos(yaw+delta/2)
+            y += travel*math.sin(yaw+delta/2)
             if policy != 'baseline':
                 # Estimated wheel travel; unmodelled steering drift is NOT supplied.
-                trail.advance(now+(j+1)*h, speed*h, omega*h)
+                trail.advance(now+(j+1)*h, observed, turn)
             yaw += delta
-            distance += speed*h
+            estimated_yaw = estimated_yaw + turn if slip else yaw
+            distance += travel
             gap = score.update((x,y,yaw))
             if gap <= 0:
                 trace.append(dict(t=now+(j+1)*h, pose=[x,y,yaw], state='CONTACT',
@@ -114,10 +129,10 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                 break
         if gap <= 0:
             break
-        progress = distance-before > .01
+        progress = measured > .01
     else:
         raise RuntimeError('No terminal state')
-    result = dict(policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
+    result = dict(stress=stress, policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
                   outcome=state, elapsed=trace[-1]['t'], distance_m=round(distance,3),
                   transitions=dict(transitions), **score.report())
     return dict(room=asdict(room), envelope=asdict(BODY), result=result, trace=trace)

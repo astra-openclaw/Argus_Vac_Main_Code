@@ -83,3 +83,34 @@ the previous stalls, so this does not demonstrate escape from the exact poses.
 Seeds 7–9: 9/9 reached timeout, mean traversal 34.21%. Zero sampled contacts
 across all 27 recovery runs. New noise is not new geometry. Test unseen
 layouts and less ideal motion feedback before considering promotion.
+
+## Generalization benchmark: frozen recovery policy from 3bcfb91
+
+Run python -m argus_avoidance.robustness_v2 NEW_DIRECTORY --workers 8.
+See robustness_v2_results.csv. Three independently designed layouts (galley,
+office, alcove), two starts each, seeds 41 and 73, four paired conditions.
+Initial scans matched within each group. No tuning. These layouts are now
+regression cases, not unseen test material for subsequent development.
+
+- Nominal: 200 ms command delay, 0.6 m/s² and 4 rad/s² ramps.
+- Slip + feedback: 80–92% forward traction, 90% turn response, 0.06 rad/m
+  drift; odometry reports 103% of pre-slip travel and 104% of requested
+  wheel rotation after ramping. Translation and heading feedback are biased.
+- Lag: 400 ms command delay, 0.35 m/s² and 2.5 rad/s² ramps.
+- Combined: both perturbations. Timer, pivot reserve, braking assumptions
+  and all safety thresholds unchanged. Standstill still assumes exact wheel
+  speeds and now requires an empty motion queue. Discarded the first batch
+  after detecting pending turns at termination; repeated all 48.
+
+Condition | Reached timer | Mean coverage | Re-entry | Mean elapsed s
+---|---:|---:|---:|---:
+Nominal | 10/12 | 22.16% | 40.52% | 271.80
+Slip + feedback | 9/12 | 21.88% | 36.97% | 267.53
+Lag | 3/12 | 10.93% | 35.66% | 143.08
+Combined | 7/12 | 16.06% | 32.22% | 211.60
+
+All results include incomplete runs. 29/48 reached timer; 19 INCOMPLETE.
+No sampled contacts; smallest gap 5.04 cm. In 18 incomplete runs the last
+18 seconds included at least four entries to REORIENT. This is a symptom,
+not proof of one root cause. Prioritize measuring command response and turn
+overshoot. No claim of hardware readiness or real-world safety.
