@@ -69,6 +69,9 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         turning = nav.navigator.direction
         sign = 1 if turning == 'left' else -1
         remaining = angle if target is None else math.degrees(target-estimated_yaw)*sign
+        # Subtracting absolute headings can round a half-turn above 180 degrees.
+        if target is not None and 180 < remaining <= 180 + 1e-10:
+            remaining = 180.
         if budget:
             nav.pivot_travel = max(PIVOT_TRAVEL, budget.reserve)
         # Stop early for queued command and angular deceleration.
