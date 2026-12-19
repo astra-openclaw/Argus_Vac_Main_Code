@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 580" width="1120" height="580" role="img" aria-labelledby="title desc"><title id="title">Alcove A · Traversal by elapsed time</title><desc id="desc">V2.1 and V2.2 on seed 41 without additional lag or slip. Each point is a one-minute reading of the estimated reachable area traversed in simulation.</desc><rect width="1120" height="580" rx="16" fill="#091521"/><g font-family="Segoe UI, Arial, sans-serif" fill="#eaf2f8">
+<text x="44" y="52" font-size="32" fill="#eaf2f8" text-anchor="start" font-weight="700">How much floor did Argus reach?</text>
+<text x="44" y="87" font-size="18" fill="#a2bbcc" text-anchor="start" font-weight="400">Alcove A   /   Seed 41   /   Nominal conditions   /   16 cm traversal strip</text>
+<line x1="92" y1="454" x2="1004" y2="454" stroke="#24394a" stroke-width="1" />
+<text x="74" y="460" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">0%</text>
+<line x1="92" y1="409" x2="1004" y2="409" stroke="#24394a" stroke-width="1" />
+<text x="74" y="415" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">10%</text>
+<line x1="92" y1="364" x2="1004" y2="364" stroke="#24394a" stroke-width="1" />
+<text x="74" y="370" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">20%</text>
+<line x1="92" y1="319" x2="1004" y2="319" stroke="#24394a" stroke-width="1" />
+<text x="74" y="325" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">30%</text>
+<line x1="92" y1="274" x2="1004" y2="274" stroke="#24394a" stroke-width="1" />
+<text x="74" y="280" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">40%</text>
+<line x1="92" y1="229" x2="1004" y2="229" stroke="#24394a" stroke-width="1" />
+<text x="74" y="235" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">50%</text>
+<line x1="92" y1="184" x2="1004" y2="184" stroke="#24394a" stroke-width="1" />
+<text x="74" y="190" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">60%</text>
+<line x1="92" y1="139" x2="1004" y2="139" stroke="#cc9f5b" stroke-width="1" stroke-dasharray="6,6"/>
+<text x="74" y="145" font-size="16" fill="#a2bbcc" text-anchor="end" font-weight="400">70%</text>
+<text x="1004" y="129" font-size="15" fill="#ffbc67" text-anchor="end" font-weight="400">Proposed 70% goal</text>
+<line x1="92" y1="454" x2="92" y2="139" stroke="#24394a" stroke-width="1" />
+<text x="92" y="483" font-size="16" fill="#a2bbcc" text-anchor="middle" font-weight="400">0 min</text>
+<line x1="168" y1="454" x2="168" y2="139" stroke="#24394a" stroke-width="1" />
+<text x="168" y="483" font-size="16" fill="#a2bbcc" text-anchor="middle" font-weight="400">5 min</text>
+<line x1="320" y1="454" x2="320" y2="139" stroke="#24394a" stroke-width="1" />
+<text x="320" y="483" font-size="16" fill="#a2bbcc" text-anchor="middle" font-weight="400">15 min</text>
+<line x1="548" y1="454" x2="548" y2="139" stroke="#24394a" stroke-width="1" />
+<text x="548" y="483" font-size="16" fill="#a2bbcc" text-anchor="middle" font-weight="400">30 min</text>
+<line x1="776" y1="454" x2="776" y2="139" stroke="#24394a" stroke-width="1" />
+<text x="776" y="483" font-size="16" fill="#a2bbcc" text-anchor="middle" font-weight="400">45 min</text>
+<line x1="1004" y1="454" x2="1004" y2="139" stroke="#24394a" stroke-width="1" />
+<text x="1004" y="483" font-size="16" fill="#a2bbcc" text-anchor="middle" font-weight="400">60 min</text>
+<line x1="762" y1="48" x2="796" y2="48" stroke="#68b8ff" stroke-width="4" />
+<text x="806" y="55" font-size="20" fill="#68b8ff" text-anchor="start" font-weight="700">V2.1</text>
+<polyline stroke="#68b8ff" stroke-width="3.4" fill="none" stroke-linejoin="round" points="92,453.71098265895955 107.2,419.2215799614644 122.4,387.140655105973 137.6,379.24084778420035 152.8,364.6936416184971 168,337.91136801541427 183.2,328.9518304431599 198.39999999999998,324.23121387283237 213.6,318.64354527938343 228.79999999999998,308.1425818882466 244,297.0635838150289 259.2,273.0751445086705 274.4,266.9094412331407 289.6,264.019267822736 304.79999999999995,258.33526011560696 320,254.86705202312137 335.2,252.74759152215802 350.4,250.14643545279384 365.59999999999997,245.52215799614643 380.8,245.52215799614643 396,243.78805394990366 411.2,239.06743737957612 426.4,238.20038535645472 441.59999999999997,234.25048169556842 456.79999999999995,230.78227360308284 472,229.91522157996144 487.2,227.98843930635837 502.4,227.79576107899808 517.5999999999999,221.24470134874758 532.8,220.57032755298653 548,218.93256262042388 563.2,218.64354527938343 578.4,218.06551059730253 593.5999999999999,217.10211946050094 608.8,216.62042389210018 624,216.52408477842005 639.1999999999999,214.30828516377647 654.4,214.01926782273603 669.6,212.95953757225433 684.8,212.95953757225433 700,211.51445086705203 715.1999999999999,211.32177263969172 730.4,211.32177263969172 745.6,210.5510597302505 760.8,209.49132947976878 776,209.2986512524085 791.1999999999999,209.009633911368 806.4,208.8169556840077 821.5999999999999,208.2389210019268 836.8,208.2389210019268 852,208.14258188824664 867.1999999999999,208.14258188824664 882.4,208.14258188824664 897.5999999999999,208.14258188824664 912.8,208.14258188824664 928,207.94990366088632 943.1999999999999,207.94990366088632 958.4,207.85356454720616 973.5999999999999,207.85356454720616 988.8,207.75722543352603 1004,207.46820809248555"/>
+<circle cx="168" cy="337.91136801541427" r="5" fill="#68b8ff" stroke="#091521" stroke-width="1.5"/>
+<circle cx="320" cy="254.86705202312137" r="5" fill="#68b8ff" stroke="#091521" stroke-width="1.5"/>
+<circle cx="548" cy="218.93256262042388" r="5" fill="#68b8ff" stroke="#091521" stroke-width="1.5"/>
+<circle cx="1004" cy="207.46820809248555" r="5" fill="#68b8ff" stroke="#091521" stroke-width="1.5"/>
+<line x1="907" y1="48" x2="941" y2="48" stroke="#57e2bb" stroke-width="4" />
+<text x="951" y="55" font-size="20" fill="#57e2bb" text-anchor="start" font-weight="700">V2.2</text>
+<polyline stroke="#57e2bb" stroke-width="3.4" fill="none" stroke-linejoin="round" points="92,453.71098265895955 107.2,419.7996146435453 122.4,385.3102119460501 137.6,368.0655105973025 152.8,353.8073217726397 168,339.9344894026975 183.2,324.3275529865125 198.39999999999998,316.62042389210023 213.6,303.90366088631987 228.79999999999998,298.7013487475915 244,296.87090558766863 259.2,294.94412331406556 274.4,283.4797687861271 289.6,281.07129094412335 304.79999999999995,280.878612716763 320,271.91907514450867 335.2,270.859344894027 350.4,270.5703275529865 365.59999999999997,263.2485549132948 380.8,258.91329479768785 396,255.5414258188825 411.2,253.90366088631984 426.4,252.84393063583815 441.59999999999997,251.6878612716763 456.79999999999995,250.72447013487476 472,249.66473988439307 487.2,248.60500963391138 502.4,247.35260115606937 517.5999999999999,225.38728323699422 532.8,220.76300578034682 548,220.08863198458576 563.2,219.79961464354528 578.4,219.41425818882465 593.5999999999999,219.31791907514452 608.8,219.31791907514452 624,219.22157996146436 639.1999999999999,219.22157996146436 654.4,218.4508670520231 669.6,218.35452793834295 684.8,217.48747591522158 700,216.1387283236994 715.1999999999999,213.73025048169555 730.4,213.63391136801542 745.6,213.53757225433526 760.8,213.53757225433526 776,213.53757225433526 791.1999999999999,213.53757225433526 806.4,210.26204238921002 821.5999999999999,208.91329479768785 836.8,207.66088631984587 852,207.66088631984587 867.1999999999999,207.46820809248555 882.4,207.46820809248555 897.5999999999999,207.46820809248555 912.8,206.89017341040463 928,204 943.1999999999999,203.51830443159923 958.4,203.51830443159923 973.5999999999999,203.51830443159923 988.8,202.4585741811175 1004,202.4585741811175"/>
+<circle cx="168" cy="339.9344894026975" r="5" fill="#57e2bb" stroke="#091521" stroke-width="1.5"/>
+<circle cx="320" cy="271.91907514450867" r="5" fill="#57e2bb" stroke="#091521" stroke-width="1.5"/>
+<circle cx="548" cy="220.08863198458576" r="5" fill="#57e2bb" stroke="#091521" stroke-width="1.5"/>
+<circle cx="1004" cy="202.4585741811175" r="5" fill="#57e2bb" stroke="#091521" stroke-width="1.5"/>
+<text x="48" y="534" font-size="21" fill="#eaf2f8" text-anchor="start" font-weight="600">At 60 min</text>
+<text x="187" y="534" font-size="21" fill="#68b8ff" text-anchor="start" font-weight="600">V2.1   54.78%</text>
+<text x="382" y="534" font-size="21" fill="#57e2bb" text-anchor="start" font-weight="600">V2.2   55.90%</text>
+<text x="1065" y="534" font-size="18" fill="#a2bbcc" text-anchor="end" font-weight="400">One continuous simulation per version</text>
+</g></svg>

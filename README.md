@@ -10,6 +10,10 @@ The Orange Pi reads LiDAR scans and plans motion. The ESP32 hosts the phone inte
 
 ## Navigation V2 · offline only
 
+[V2.2 loop recovery and videos](robot_control/argus_avoidance/results/2026-12-19-v22/README.md) · [One-hour traversal curve](robot_control/argus_avoidance/results/2026-12-19-v22/duration.svg)
+
+The optional V2.2 policy finished 45 of 48 timed simulations and averaged 22.44% traversal. Repeat entries increased. In one continuous alcove trial it reached 55.90% after an hour. The current controller and simulator defaults remain unchanged.
+
 [Try the optional V2.1 coverage policy](robot_control/argus_avoidance/results/2026-12-19-v21/README.md) · [Watch three paired simulations](robot_control/argus_avoidance/results/2026-12-19-v21/comparison.mp4)
 
 V2.1 uses estimated visits to rank exits. Across 48 matched runs it averaged 22.05% traversal versus 20.65% for delay-aware V2, with more repeat entries. The simulator defaults are unchanged.
