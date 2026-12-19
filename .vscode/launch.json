@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Argus V3 doorway (offline)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "argus_avoidance.closed_loop_v2",
+      "cwd": "${workspaceFolder}/robot_control/argus_avoidance",
+      "args": [
+        "doorway",
+        "--policy",
+        "v3",
+        "--seconds",
+        "30",
+        "--delay-aware"
+      ],
+      "console": "integratedTerminal",
+      "justMyCode": true
+    }
+  ]
+}

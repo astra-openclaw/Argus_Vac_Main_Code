@@ -4,6 +4,7 @@
 .tmp/
 node_modules/
 .state/
+.venv/
 .env
 .env.*
 !.env.example

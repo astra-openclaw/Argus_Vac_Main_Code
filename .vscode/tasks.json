@@ -1,0 +1,92 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Argus offline - V3 doorway",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": [
+        "-B",
+        "-m",
+        "argus_avoidance.closed_loop_v2",
+        "doorway",
+        "--policy",
+        "v3",
+        "--seconds",
+        "30",
+        "--delay-aware"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/robot_control/argus_avoidance"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Argus offline - Compare V2.2 and V3",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": [
+        "-B",
+        "-m",
+        "argus_avoidance.v3.experiments",
+        "demo",
+        "${input:runFolder}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/robot_control/argus_avoidance"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Argus offline - Measure brush widths",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": [
+        "-B",
+        "-m",
+        "argus_avoidance.v3.metrics",
+        "${input:runFolder}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/robot_control/argus_avoidance"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Argus offline - Render comparison",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": [
+        "-B",
+        "-m",
+        "argus_avoidance.v3.replay",
+        "${input:runFolder}"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/robot_control/argus_avoidance"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Argus offline - All checks",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": [
+        "-B",
+        "../check_offline.py"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}/robot_control/argus_avoidance"
+      },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "runFolder",
+      "type": "promptString",
+      "description": "New folder for a simulation, same folder for measurements and replay",
+      "default": ".state/v3-demo"
+    }
+  ]
+}

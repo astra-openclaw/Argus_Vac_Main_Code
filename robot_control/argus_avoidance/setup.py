@@ -4,7 +4,7 @@ from setuptools import setup
 setup(
     name="argus_avoidance",
     version="0.1.0",
-    packages=["argus_avoidance"],
+    packages=["argus_avoidance", "argus_avoidance.v3"],
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/argus_avoidance"]),
         ("share/argus_avoidance", ["package.xml"]),

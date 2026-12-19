@@ -1,0 +1,3 @@
+# Offline simulation and rendering only
+numpy>=1.26,<3
+opencv-python>=4.9,<5

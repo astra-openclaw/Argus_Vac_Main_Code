@@ -8,6 +8,10 @@ The Orange Pi reads LiDAR scans and plans motion. The ESP32 hosts the phone inte
 | ESP32 | [Phone interface and firmware](robot_control/firmware/esp32_wifi_controlcam_auto/) | [Browser and host checks](robot_control/firmware/esp32_wifi_controlcam_auto/tests/) |
 | Arduino Mega | [Motor control](robot_control/firmware/mega/Arduino_Mega_Manual_Control/) | [Host checks](robot_control/firmware/mega/tests/) |
 
+## Navigation V3 alpha · offline only
+
+[Open the simulation in VS Code, reproduce the comparison and see the limitations](robot_control/argus_avoidance/results/2026-12-19-v3/README.md). V3 adds a local map and guidance for edges, lanes and missed patches. The existing robot entry points are unchanged.
+
 ## Navigation V2 · offline only
 
 [V2.2 loop recovery and videos](robot_control/argus_avoidance/results/2026-12-19-v22/README.md) · [One-hour traversal curve](robot_control/argus_avoidance/results/2026-12-19-v22/duration.svg)

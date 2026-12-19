@@ -16,6 +16,7 @@ from .recent_v2 import Trail
 from .coverage_v21 import CoverageTrail
 from .loops_v22 import AttemptHistory, LoopTrail, approach_reserve
 from .oscillation_v2 import HeadingHistory
+from .v3.pilot import Pilot
 
 BODY = Envelope(.22, .18, .19, .04, .32)
 DT = .2
@@ -30,7 +31,8 @@ def approach(value, target, limit):
 
 
 def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
-        policy='baseline', stress='nominal', delay_aware=False):
+        policy='baseline', stress='nominal', delay_aware=False, *, width_cm=16,
+        cancel_at=None, record_minutes=False):
     """Five decisions/s. Stress changes plant and feedback, never controller limits."""
     if stress not in ('nominal', 'slip', 'lag', 'combined'):
         raise ValueError('Unknown stress condition')
@@ -40,20 +42,24 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
 
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
-    loops = policy == 'loops'
+    v3 = policy == 'v3'
+    loops = policy in ('loops', 'v3')
+    if not v3 and width_cm != 16:
+        raise ValueError('Configurable planner width requires v3')
     recovery = policy in ('recovery', 'coverage') or loops
     nav = LidarNavigator(Supervisor(seconds, 1., 18., 4, 1.6), BODY,
                          front_deg=7.5, x=.08, y=0,
                          pivot_travel=PIVOT_TRAVEL if policy == 'predictive' or recovery else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops', 'v3'):
         raise ValueError('Unknown policy')
     if delay_aware and not recovery:
         raise ValueError('Delay candidate requires recovery policy')
     budget = DelayBudget() if delay_aware else None
     if loops:
-        trail, history = LoopTrail(), AttemptHistory()
+        trail = Pilot(width_cm) if v3 else LoopTrail()
+        history = AttemptHistory()
     else:
         trail = CoverageTrail() if policy == 'coverage' else Trail()
         history = HeadingHistory() if recovery else None
@@ -66,6 +72,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
     estimated_yaw = yaw
     target = None
     trace, transitions = [], Counter()
+    minutes = []
     previous = None
     progress = False
     for tick in range(math.ceil((seconds + 3) / DT)):
@@ -73,6 +80,14 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         sweep = sensor.sweep((x, y, yaw), tick, now)
         if tick in dropout:
             sweep = None
+        if record_minutes and tick % 300 == 0:
+            minutes.append((tick // 300, score.report()['coverage_pct']))
+        if v3:
+            trail.observe(now, sweep, nav.pose)
+            if not trail.fresh:
+                # Withhold stale or poorly registered observations. The normal
+                # HOLD and sensor timeout still supervise braking.
+                sweep = None
         turning = nav.navigator.direction
         sign = 1 if turning == 'left' else -1
         remaining = angle if target is None else math.degrees(target-estimated_yaw)*sign
@@ -85,12 +100,15 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         # Stop early for queued command and angular deceleration.
         done = target is not None and remaining <= math.degrees(
             budget.turn_tail(omega) if budget else abs(omega)*DT + omega**2/(2*4.0)) + 1.
-        left = right = angle
+        # While driving forward there is no turn selection. Only the active
+        # direction can continue. ASSESS below restores full candidate angles.
+        left = right = 1. if v3 and previous != 'ASSESS' else angle
         preferred = None
         if policy != 'baseline' and previous == 'ASSESS' and speed == omega == 0 and not any(pending):
             preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles, nav.pivot_travel, history)
         state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0 and not any(pending),
                          progress=progress, turn_done=done,
+                         cancel=cancel_at is not None and now >= cancel_at,
                          left_deg=max(.1, remaining) if turning == 'left' else left,
                          right_deg=max(.1, remaining) if turning == 'right' else right,
                          preferred=preferred)
@@ -115,6 +133,8 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                           delay_s=budget.delay if budget else None,
                           ranges=[r if math.isfinite(r) else None for r in sweep.ranges] if sweep else None,
                           reason=nav.observation.reason, clearance=gap, pivot_gap=nav.reserve))
+        if v3:
+            trace[-1].update(trail.diagnostics())
         if gap <= 0:
             state = 'CONTACT'
             break
@@ -142,7 +162,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                 # Estimated wheel travel; unmodelled steering drift is NOT supplied.
                 trail.advance(now+(j+1)*h, observed, turn)
             yaw += delta
-            estimated_yaw = estimated_yaw + turn if slip else yaw
+            estimated_yaw = estimated_yaw + turn if slip or v3 else yaw
             distance += travel
             gap = score.update((x,y,yaw))
             if gap <= 0:
@@ -158,6 +178,10 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
     result = dict(delay_aware=delay_aware, stress=stress, policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
                   outcome=state, elapsed=trace[-1]['t'], distance_m=round(distance,3),
                   transitions=dict(transitions), **score.report())
+    if v3:
+        result['planner_width_cm'] = width_cm
+    if record_minutes:
+        result['minutes'] = minutes
     return dict(room=asdict(room), envelope=asdict(BODY), result=result, trace=trace)
 
 
@@ -169,10 +193,11 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops','v3'), default='baseline')
     p.add_argument('--delay-aware', action='store_true')
+    p.add_argument('--width-cm', type=int, default=16)
     a = p.parse_args()
-    trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy, delay_aware=a.delay_aware)
+    trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy, delay_aware=a.delay_aware, width_cm=a.width_cm)
     if a.output:
         a.output.write_text(json.dumps(trial, allow_nan=False))
     print(json.dumps(trial['result']))
