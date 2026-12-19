@@ -109,6 +109,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 self.reply(503, {"error": hub.error if hub is not None else "C1 unavailable"})
                 return
             sweep = hub.latest
+            now = time.monotonic()
+            if sweep is not None and not (sweep.started < sweep.finished <= now
+                                          and 0 <= now - sweep.started <= .30):
+                self.reply(503, {"error": "C1 stale or invalid sweep",
+                                 "sequence": sweep.sequence})
+                return
             self.reply(200, {"sweep": None if sweep is None else {
                 "sequence": sweep.sequence, "started": sweep.started,
                 "finished": sweep.finished, "nodes": sweep.nodes,

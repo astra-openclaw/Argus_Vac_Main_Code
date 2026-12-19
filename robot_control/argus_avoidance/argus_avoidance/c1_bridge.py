@@ -21,9 +21,19 @@ class BridgeC1Reader:
         try:
             with urllib.request.urlopen(self.url, timeout=self.timeout) as response:
                 data = json.load(response)
+            if not isinstance(data, dict) or data.get('error'):
+                raise ValueError('Invalid bridge response')
             value = data.get("sweep")
             if value is None:
                 return None
+            if (type(value['nodes']) is not int
+                    or not all(type(value[k]) in (float, int) and math.isfinite(value[k])
+                               for k in ('started', 'finished'))
+                    or not isinstance(value['ranges'], list)
+                    or any(item is not None and (type(item) not in (int, float)
+                                                  or not math.isfinite(item))
+                           for item in value['ranges'])):
+                raise ValueError('Malformed C1 sweep')
             ranges = tuple(math.nan if item is None else float(item)
                            for item in value["ranges"])
             if (len(ranges) != 72 or type(value["sequence"]) is not int or
@@ -31,7 +41,7 @@ class BridgeC1Reader:
                 raise ValueError("Invalid bridged C1 sweep")
             return Sweep(value["sequence"], float(value["started"]),
                          float(value["finished"]), ranges, int(value["nodes"]))
-        except (OSError, ValueError, KeyError, TypeError) as error:
+        except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
             raise OSError("C1 bridge unavailable or invalid") from error
 
     def close(self):

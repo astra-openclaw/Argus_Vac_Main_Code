@@ -95,7 +95,8 @@ class USBBridgeTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, status)
         self.assertEqual(self.server.controller.calls, [])
 
-    def test_lidar_sweep_is_read_only_and_preserves_unknown_bins(self):
+    @mock.patch("argus_avoidance.usb_bridge.time.monotonic", return_value=12.17)
+    def test_lidar_sweep_is_read_only_and_preserves_unknown_bins(self, clock):
         hub = mock.Mock()
         hub.error = None
         ranges = [2.0] * 72
@@ -106,6 +107,12 @@ class USBBridgeTests(unittest.TestCase):
             data = json.load(response)["sweep"]
         self.assertEqual((data["sequence"], data["started"]), (3, 12.0))
         self.assertIsNone(data["ranges"][4])
+        self.assertEqual(self.server.controller.calls, [])
+        clock.return_value = 12.31
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.call("/lidar/sweep")
+        self.assertEqual(error.exception.code, 503)
+        self.assertNotIn("ranges", json.load(error.exception))
         self.assertEqual(self.server.controller.calls, [])
 
     def test_lidar_fault_cannot_return_old_clear_scan(self):

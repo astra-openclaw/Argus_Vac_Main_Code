@@ -1,4 +1,5 @@
 """Persistent offline strip and missed-region guidance. Never grants motion."""
+from collections import Counter
 import math
 
 import cv2
@@ -44,6 +45,7 @@ class Tracker(Pilot):
         self.arrived = False
         self.reassess = False
         self.resume_at = 0.
+        self.reasons = Counter()
 
     def discard(self, now):
         if self.path.cells:
@@ -106,11 +108,15 @@ class Tracker(Pilot):
                 or abs(math.remainder(angle-self.yaw, math.tau)) > .40)
 
     def guidance(self, now, radius):
+        reasons = self.reasons = Counter()
         if now < self.resume_at:
+            reasons['cooldown'] += 1
             return self.path
         g = self.grid
         start = pixel(self.x, self.y)
         free = (g.evidence < 0) & (g.distance*CELL > radius)
+        reasons.update(observed=int((g.evidence < 0).sum()), free=int(free.sum()),
+                       start_free=int(free[start[1], start[0]]))
         if self.path.cells:
             if all(free[y, x] for x, y in self.path.cells):
                 return self.path
@@ -128,24 +134,29 @@ class Tracker(Pilot):
         choices = []
         for vertical, mask in enumerate((free, free.T)):
             for a, b in lanes(mask, g.footprint.pitch):
+                reasons['strips'] += 1
                 if vertical:
                     a, b = a[::-1], b[::-1]
                 if math.dist(a, start) > 10 or math.dist(b, start) < 13:
+                    reasons['start_far' if math.dist(a, start) > 10 else 'end_near'] += 1
                     continue
                 length = int(math.dist(a, b))
                 dx, dy = (b[0]-a[0])//length, (b[1]-a[1])//length
                 # Finish before the forward horizon forces a stop at the wall.
                 length -= 4
                 if length < 8 or not fresh[a[1]+dy*length, a[0]+dx*length]:
+                    reasons['short_or_excluded'] += 1
                     continue
                 strip = tuple((a[0]+i*dx, a[1]+i*dy) for i in range(length+1))
                 gain = sum(fresh[y, x] for x, y in strip)
                 if gain < 8:
+                    reasons['low_gain'] += 1
                     continue
                 edge = sum(g.distance[y, x]*CELL < radius+.16 for x, y in strip)
                 mode = 'perimeter' if edge > length/2 else 'lane'
                 score = gain + .25*edge - 2*math.dist(start, a)
                 choices.append((score, mode, strip))
+        reasons['candidates'] = len(choices)
         for _, mode, strip in sorted(choices, reverse=True)[:3]:
             goal = np.zeros_like(free)
             x, y = strip[0]
@@ -153,6 +164,7 @@ class Tracker(Pilot):
             path = shortest_path(free, start, goal)
             if path and len(path) <= 13:
                 return self.commit(mode, path[:-1]+strip, now)
+            reasons['no_path' if not path else 'connector_long'] += 1
         return self.path
 
     def commit(self, mode, cells, now):
