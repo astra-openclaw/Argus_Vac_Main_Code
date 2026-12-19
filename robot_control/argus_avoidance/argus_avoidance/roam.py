@@ -195,6 +195,10 @@ def run(reader, controller, client=None, seconds=30.0, expected_epoch=None,
                 healthy, reason = controller.health(clock())
                 if not healthy:
                     raise ControlError(reason)
+                # Local cancellation can arrive while waiting for the arm reply.
+                if ended and ended():
+                    emit("END Interrupted")
+                    return 0
                 client.drive(left, right)
             state = (decision.state, decision.reason)
             if now >= next_report or state != last_report:

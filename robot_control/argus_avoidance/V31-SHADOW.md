@@ -4,6 +4,20 @@
 
 ## Current status
 
+### Stationary floor check
+
+With motor power off, run this from the isolated package directory on the Pi.
+
+```sh
+../v3-test/.venv/bin/python -B -m argus_avoidance.v3.floor_check --profile ../avoidance/.state/roam.json
+```
+
+This eight-second check samples the controller identity and stopped state, camera observations, ESP32 guard, scan sequence, forward clearance, pivot reserve and route availability. It does not calibrate, start or drive. An issue anywhere in the window keeps the result BLOCKED (exit 2). STATIONARY_CHECK_ONLY (exit 0) never authorizes motion. The camera check is an additional diagnostic. The assisted-manual guard does not protect autonomous mode.
+
+The live check returned BLOCKED after 41 ticks. Maximum scan age was 203 ms. Camera frames were fresh but the 15-minute floor calibration had expired. The ESP32 reported the guard unavailable. Minimum forward and pivot bounds were −23.4 cm and −18.4 cm in the unverified model. No strip qualified out of twelve. Move the unpowered chassis to open floor before retesting. The phone Roam button still selects the previous corner trial.
+
+The follow-up suite passed 69 focused PC tests. Four new floor tests and 22 roam tests passed in the isolated Pi copy. This includes a local cancellation arriving during the arm reply. The staged roaming runner now checks again before sending the first drive command. No deployed file changed.
+
 The Pi’s V3.1 checkout matched `f4ed2cf`. The bridge, camera and obstacle preview services were active. The robot reported stopped, wheel commands 0/0, no pending follow request, a 350 ms lease and guard unavailable. No service restart was observed during these checks. The active profile had commissioning disabled. Node 12.22.9 still lacks `Array.at`. No active benchmark matched the targeted process check.
 
 A separate working copy uses the existing Python environment. Run only from that copy on the Pi, using a fresh output directory. This command performs no serial, control or service operation.

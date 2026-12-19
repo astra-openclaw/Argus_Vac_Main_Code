@@ -62,6 +62,16 @@ class Client:
 
 
 class RoamTests(unittest.TestCase):
+    def test_local_cancel_during_arm_suppresses_first_drive(self):
+        clock, client = Clock(), Client()
+        result = run(Reader(clock), AvoidanceController(), client, 2.,
+                     clock=clock, sleep=clock.sleep, emit=lambda _: None,
+                     ended=lambda: bool(client.arms))
+        self.assertEqual(result, 0)
+        self.assertEqual(client.arms, [42])
+        self.assertEqual(client.commands, [])
+        self.assertTrue(client.stopped and client.closed)
+
     def test_no_peak_cruise_with_lost_wall_heading(self):
         lost = Decision("FORWARD", "Forward corridor clear", front_clearance=1.3,
                         left_clearance=0.4, right_clearance=0.4)
