@@ -42,6 +42,14 @@ Both proposed near-half-turns without executing them. Replays matched summaries 
 
 The starting cell was observed. The final map estimated 0.3295 m to an occupied cell, below the 0.3307 m planning radius. The grid spacing is 0.05 m, so that difference is not a physical measurement. The second map had 1,159 observed free cells and 183 after clearance filtering. Of 12 candidate strips, five started too far away, five ended too close and two had too little fresh area. No lane survived in either final probe. This explains the current scene only. Keep the radius and clearance checks intact.
 
+## Ethernet disconnect rehearsal
+
+Use the isolated Pi copy with drive power physically off and the operator at the ESP32 Stop page. The optional `argus_avoidance.v3.link_check` monitor reads eth0 carrier, the existing local sweep and state endpoints, and the bridge process ID. It has no drive, arm or calibration operation. Supply a fresh private JSONL output path. Run independently of the SSH session and wait for the baseline before unplugging Ethernet. The monitor exits after at most three minutes plus any in-flight check.
+
+Disconnect Ethernet at the PC, wait five seconds, press phone Stop once, wait ten seconds, then reconnect. Verify the final record after reconnecting. A valid trace includes a connected baseline, carrier loss, an operator-stop transition during the outage, carrier restoration, advancing fresh sweeps, zero wheel commands, stable controller identity and the same bridge process ID at both ends. A missing terminal record is inconclusive. LINK_CHECK_ONLY cannot establish mechanical braking, drive lease expiry, automatic navigation readiness or power isolation.
+
+The December 19 motor-off rehearsal sampled 264 sweeps, 86 during 17.23 seconds of carrier loss. The ESP32 recorded operator Stop 6.23 seconds into the outage. Maximum observed scan age was 203 ms. The bridge PID was unchanged and its restart count remained zero. The following stationary check still failed registration. Twenty additional fresh scans each yielded only one wall-normal axis. The camera calibration was expired and a fresh in-memory trial flagged a region in three validation frames.
+
 ## LiDAR fault handling
 
 The staged C1 reader times out after two seconds without an initial revolution or 600 ms without a subsequent revolution of at least 100 nodes. Empty reads, corrupt packets and continuing bytes without rotation cannot refresh the deadline. It clears the cached sweep on failure or exit. The staged HTTP handler rejects sweeps older than 300 ms. The independent preview rejects repeated sequences, stale timestamps, missing input and missed poll deadlines. A fault allows up to five read-only checks for three consecutive fresh scans. Reacquisition cannot resume the session. No automatic sensor resets, power cycles, service restarts or drive rearming are attempted.
