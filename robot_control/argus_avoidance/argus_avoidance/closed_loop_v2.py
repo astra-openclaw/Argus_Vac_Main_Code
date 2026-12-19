@@ -13,6 +13,7 @@ from .mission_v2 import Supervisor
 from .rooms_v2 import ROOMS, Sensor
 from .score_v2 import Scorer
 from .recent_v2 import Trail
+from .coverage_v21 import CoverageTrail
 from .oscillation_v2 import HeadingHistory
 
 BODY = Envelope(.22, .18, .19, .04, .32)
@@ -38,19 +39,20 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
 
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
+    recovery = policy in ('recovery', 'coverage')
     nav = LidarNavigator(Supervisor(seconds, 1., 18., 4, 1.6), BODY,
                          front_deg=7.5, x=.08, y=0,
-                         pivot_travel=PIVOT_TRAVEL if policy in ('predictive', 'recovery') else None)
+                         pivot_travel=PIVOT_TRAVEL if policy == 'predictive' or recovery else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage'):
         raise ValueError('Unknown policy')
-    if delay_aware and policy != 'recovery':
+    if delay_aware and not recovery:
         raise ValueError('Delay candidate requires recovery policy')
     budget = DelayBudget() if delay_aware else None
-    trail = Trail()
-    history = HeadingHistory() if policy == 'recovery' else None
-    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive', 'recovery') else (angle,)
+    trail = CoverageTrail() if policy == 'coverage' else Trail()
+    history = HeadingHistory() if recovery else None
+    angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive') or recovery else (angle,)
     if policy == 'wide':
         angles += (25, 180)
     gap = score.update((x, y, yaw))
@@ -158,9 +160,10 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage'), default='baseline')
+    p.add_argument('--delay-aware', action='store_true')
     a = p.parse_args()
-    trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy)
+    trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy, delay_aware=a.delay_aware)
     if a.output:
         a.output.write_text(json.dumps(trial, allow_nan=False))
     print(json.dumps(trial['result']))
