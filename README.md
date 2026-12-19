@@ -10,6 +10,10 @@ The Orange Pi reads LiDAR scans and plans motion. The ESP32 hosts the phone inte
 
 ## Navigation V2 · offline only
 
+[Try the optional V2.1 coverage policy](robot_control/argus_avoidance/results/2026-12-19-v21/README.md) · [Watch three paired simulations](robot_control/argus_avoidance/results/2026-12-19-v21/comparison.mp4)
+
+V2.1 uses estimated visits to rank exits. Across 48 matched runs it averaged 22.05% traversal versus 20.65% for delay-aware V2, with more repeat entries. The simulator defaults are unchanged.
+
 [Simulation and benchmark instructions](robot_control/argus_avoidance/CLOSED_LOOP_V2.md) · [Design discussion](https://github.com/minesoil/Argus_Vac_Main_Code/issues/3) · [Manual review](https://github.com/minesoil/Argus.vac-manual/pull/2)
 
 The experimental controller is not wired to physical motor outputs. Start with the offline checks below. The [December 19 rerun](robot_control/argus_avoidance/results/2026-12-19/README.md) recorded 35/48 timer finishes with delay compensation and 27/48 with recovery alone. On December 18 the corresponding figures were 36/48 and 29/48. See [paired baseline](robot_control/argus_avoidance/robustness_v2_results.csv) and [candidate results](robot_control/argus_avoidance/delay_v2_results.csv). A timed finish does not demonstrate complete coverage or physical safety.
