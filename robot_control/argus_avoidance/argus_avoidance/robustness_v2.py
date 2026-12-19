@@ -46,6 +46,6 @@ if __name__ == '__main__':
     parser.add_argument('folder', type=Path)
     parser.add_argument('--workers', type=int, default=8)
     parser.add_argument('--delay-aware', action='store_true')
-    parser.add_argument('--policy', choices=('recovery', 'coverage'), default='recovery')
+    parser.add_argument('--policy', choices=('recovery', 'coverage', 'loops'), default='recovery')
     args = parser.parse_args()
     benchmark(args.folder, args.workers, args.delay_aware, args.policy)

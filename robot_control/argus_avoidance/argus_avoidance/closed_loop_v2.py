@@ -14,6 +14,7 @@ from .rooms_v2 import ROOMS, Sensor
 from .score_v2 import Scorer
 from .recent_v2 import Trail
 from .coverage_v21 import CoverageTrail
+from .loops_v22 import AttemptHistory, LoopTrail, approach_reserve
 from .oscillation_v2 import HeadingHistory
 
 BODY = Envelope(.22, .18, .19, .04, .32)
@@ -39,19 +40,23 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
 
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
-    recovery = policy in ('recovery', 'coverage')
+    loops = policy == 'loops'
+    recovery = policy in ('recovery', 'coverage') or loops
     nav = LidarNavigator(Supervisor(seconds, 1., 18., 4, 1.6), BODY,
                          front_deg=7.5, x=.08, y=0,
                          pivot_travel=PIVOT_TRAVEL if policy == 'predictive' or recovery else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops'):
         raise ValueError('Unknown policy')
     if delay_aware and not recovery:
         raise ValueError('Delay candidate requires recovery policy')
     budget = DelayBudget() if delay_aware else None
-    trail = CoverageTrail() if policy == 'coverage' else Trail()
-    history = HeadingHistory() if recovery else None
+    if loops:
+        trail, history = LoopTrail(), AttemptHistory()
+    else:
+        trail = CoverageTrail() if policy == 'coverage' else Trail()
+        history = HeadingHistory() if recovery else None
     angles = (angle, 45, 65, 115, 140, 165) if policy in ('adaptive', 'wide', 'predictive') or recovery else (angle,)
     if policy == 'wide':
         angles += (25, 180)
@@ -74,8 +79,9 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         # Subtracting absolute headings can round a half-turn above 180 degrees.
         if target is not None and 180 < remaining <= 180 + 1e-10:
             remaining = 180.
-        if budget:
-            nav.pivot_travel = max(PIVOT_TRAVEL, budget.reserve)
+        if budget or loops:
+            reserve = max(PIVOT_TRAVEL, budget.reserve) if budget else PIVOT_TRAVEL
+            nav.pivot_travel = approach_reserve(reserve, BODY.horizon) if loops else reserve
         # Stop early for queued command and angular deceleration.
         done = target is not None and remaining <= math.degrees(
             budget.turn_tail(omega) if budget else abs(omega)*DT + omega**2/(2*4.0)) + 1.
@@ -93,9 +99,12 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
             budget.observe(now, command, speed != 0 or omega != 0)
         if state == 'REORIENT':
             if target is None:
-                if history is not None:
+                relative = math.radians(left if command == 'left' else -right)
+                if loops:
+                    history.selected(trail.x, trail.y, trail.yaw, relative)
+                elif history is not None:
                     history.depart(trail.x, trail.y, trail.yaw)
-                target = estimated_yaw + math.radians(left if command == 'left' else -right)
+                target = estimated_yaw + relative
         else:
             target = None
         if previous != state:
@@ -160,7 +169,7 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops'), default='baseline')
     p.add_argument('--delay-aware', action='store_true')
     a = p.parse_args()
     trial = run(ROOMS[a.room], a.seconds, a.seed, a.noise, a.angle, policy=a.policy, delay_aware=a.delay_aware)
