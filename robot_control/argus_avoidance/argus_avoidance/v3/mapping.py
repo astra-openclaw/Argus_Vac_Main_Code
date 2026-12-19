@@ -91,6 +91,13 @@ class LocalMap:
             self.y += shifts[i, 1] * CELL
             self.yaw = float(angles[i])
 
+    def register(self, scan, points):
+        if self.distance is None:
+            self.yaw = -axis(points)
+            self.confidence = 1.  # Establish a local frame, not absolute position.
+        else:
+            self.match(points)
+
     def observe(self, now, sweep, pose):
         if sweep is None or sweep.sequence <= self.last_sequence:
             return False
@@ -103,11 +110,7 @@ class LocalMap:
         self.last_finish = sweep.finished
         scan = sweep.scan(*pose)
         points = endpoints(scan)
-        if self.distance is None:
-            self.yaw = -axis(points)
-            self.confidence = 1.  # Establish a local frame, not absolute position.
-        else:
-            self.match(points)
+        self.register(scan, points)
         if self.confidence < .45:
             self.lost += 1
             return False

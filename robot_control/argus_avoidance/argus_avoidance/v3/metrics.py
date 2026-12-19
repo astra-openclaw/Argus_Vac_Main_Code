@@ -96,7 +96,7 @@ def replay(data):
     return first, dict(reference=ref, floor=free, edge=edge, wall=wall)
 
 
-def localization(data):
+def pose_errors(data):
     """Compare to truth after one rigid alignment at the start, never online."""
     trace = data['trace']
     truth = np.array([q['pose'] for q in trace])
@@ -107,11 +107,18 @@ def localization(data):
     error = np.linalg.norm(xy - (truth[:, :2] - truth[0, :2]), axis=1)
     yaw = estimate[:, 2] + delta - truth[:, 2]
     angle = np.abs(np.degrees(np.arctan2(np.sin(yaw), np.cos(yaw))))
+    return error, angle
+
+
+def localization(data):
+    trace = data['trace']
+    error, angle = pose_errors(data)
     fit = np.array([q['confidence'] for q in trace])
     row = {key: data['result'][key] for key in ('room', 'seed', 'stress', 'elapsed')}
     row.update(p95_position_m=float(np.percentile(error, 95)),
                max_position_m=float(error.max()), final_position_m=float(error[-1]),
                p95_yaw_deg=float(np.percentile(angle, 95)),
+               max_yaw_deg=float(angle.max()),
                fit_at_worst_position=float(fit[error.argmax()]))
     return row
 
@@ -142,7 +149,7 @@ def main():
     with (args.folder/'widths.csv').open('x', newline='', encoding='utf8') as f:
         for i, path in enumerate(paths):
             data = json.loads(path.read_text(encoding='utf8'))
-            if data['result']['policy'] == 'v3':
+            if data['result']['policy'] in ('v3', 'v31'):
                 drift.append(localization(data))
             rows = list(measurements(data))
             if i == 0:

@@ -24,7 +24,7 @@ class Navigator:
 
     def step(self, now, *, scan_id=None, routes=(), start=False, stopped=False,
              reset=False, cancel=False, fault=False, progress=False,
-             complete=False, turn_done=False):
+             complete=False, turn_done=False, pause=False):
         """Tick once, including while stationary or missing observations."""
         fresh = self._observe(scan_id, routes)
         start_edge = start is True and not self._start_held
@@ -37,7 +37,7 @@ class Navigator:
                       progress is True and not stopped and not reset)
         retry = (self.state == 'ASSESS' and fresh and stopped and
                  not routes and not reset)
-        blocked = (reset or self.state == 'RECOVER' or
+        blocked = (reset or pause or self.state == 'RECOVER' or
                    (self.state == 'ASSESS' and not stopped) or
                    (moving and (not cleared or turned)))
 

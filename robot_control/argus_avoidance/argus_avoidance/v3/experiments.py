@@ -23,6 +23,16 @@ NEW_ROOMS = {
 }
 
 
+EXTRA_ROOMS = {
+    'zigzag': Room('zigzag', 5.8, 4.4,
+                   ((1.75, 0., 2., 2.85), (3.75, 1.55, 4., 4.4)),
+                   (), (.75, .80, .32)),
+    'pillars': Room('pillars', 4.8, 4.,
+                    (), tuple((x, y, .14) for x in (1.5, 3.3)
+                              for y in (1.2, 2.8)), (.65, 2., -.18)),
+}
+
+
 def simulate(job):
     folder, room, policy, seconds, seed, stress, width = job
     result = run(room, seconds=seconds, seed=seed, stress=stress, policy=policy,
@@ -37,21 +47,26 @@ def simulate(job):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('demo', 'new-rooms', 'hour'))
+    parser.add_argument('mode', choices=('demo', 'new-rooms', 'extra', 'hour'))
+    parser.add_argument('--policies', nargs='+', choices=('loops', 'v3', 'v31'),
+                        default=['loops', 'v3'])
     parser.add_argument('folder', type=Path)
     parser.add_argument('--workers', type=int, default=2)
     parser.add_argument('--width-cm', type=int, choices=(16, 38, 44), default=16)
     args = parser.parse_args()
     if args.mode != 'demo' and args.width_cm != 16:
         parser.error('Keep the planner strip at 16 cm for paired evaluations')
-    if args.mode == 'new-rooms':
+    if len(set(args.policies)) != len(args.policies):
+        parser.error('Duplicate policy')
+    if args.mode in ('new-rooms', 'extra'):
+        rooms = EXTRA_ROOMS if args.mode == 'extra' else NEW_ROOMS
         jobs = [(args.folder, room, policy, 300, 97, stress, 16)
-                for room in NEW_ROOMS.values() for stress in ('nominal', 'combined')
-                for policy in ('loops', 'v3')]
+                for room in rooms.values() for stress in ('nominal', 'combined')
+                for policy in args.policies]
     else:
         duration = 3600 if args.mode == 'hour' else 60
         jobs = [(args.folder, CASES['alcove-a'], policy, duration, 41, 'nominal',
-                 args.width_cm if policy == 'v3' else 16) for policy in ('loops', 'v3')]
+                 args.width_cm if policy != 'loops' else 16) for policy in args.policies]
     args.folder.mkdir(parents=True, exist_ok=False)
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         rows = list(pool.map(simulate, jobs))

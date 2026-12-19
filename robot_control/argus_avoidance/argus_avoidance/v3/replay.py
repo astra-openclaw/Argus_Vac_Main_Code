@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from .mapping import CELL, MID, SIZE, pixel
-from .metrics import replay
+from .metrics import pose_errors, replay
 
 INK = (248, 242, 234)
 SOFT = (206, 186, 155)
@@ -18,6 +18,7 @@ MINT = (182, 229, 89)
 GOLD = (105, 191, 255)
 DARK = (34, 21, 10)
 FPS = 20
+LABELS = {'loops': 'V2.2', 'v3': 'V3 alpha', 'v31': 'V3.1'}
 
 
 def text(image, x, y, line, color=INK, scale=.65, weight=1):
@@ -43,12 +44,18 @@ class Track:
         self.first = first[0]
         self.areas = areas
         self.color = color
+        self.peak = None
+        if 'estimate' in self.trace[0]:
+            error, _ = pose_errors(self.data)
+            self.peak = np.maximum.accumulate(error)*100
 
     def frame(self, image, x, label, seconds):
         t = min(seconds, self.trace[-1]['t'])
         i = min(int(t*5), len(self.trace)-1)
         q = self.trace[i]
         text(image, x, 179, label, self.color, .85, 2)
+        if self.peak is not None:
+            text(image, x+152, 179, f'Peak error {self.peak[i]:.1f} cm', SOFT, .64)
         hit = self.first <= t + 1e-8
         pct = hit[self.areas['reference']].mean()*100
         floor = np.full((*hit.shape, 3), (62, 44, 26), dtype=np.uint8)
@@ -131,8 +138,12 @@ class Estimate:
             cv2.circle(inset, tuple(path[-1]), 5, GOLD, -1)
         robot(inset, xy(self.points[-1]), q['estimate'][2], MINT)
         image[210:660, 1088:1538] = inset
-        text(image, 1088, 179, 'V3 estimated map', GOLD, .85, 2)
-        text(image, 1088, 708, f"{q['mode'].upper()}   Fit {q['confidence']:.0%}", GOLD, .76, 2)
+        text(image, 1088, 179, 'Estimated map', GOLD, .85, 2)
+        if 'ambiguous' in q:
+            status = 'registered' if q['confidence'] else 'withheld'
+        else:
+            status = f"Fit {q['confidence']:.0%}"
+        text(image, 1088, 708, f"{q['mode'].upper()}   {status}", GOLD, .76, 2)
         text(image, 1088, 748, f'{self.turns} turns   {self.holds} holds', SOFT)
 
 
@@ -144,7 +155,9 @@ def render(pairs, output, speed):
     with subprocess.Popen(cmd, stdin=subprocess.PIPE) as p:
         for before, after in pairs:
             a, b = Track(before, BLUE), Track(after, MINT)
-            if (a.data['room'] != b.data['room'] or
+            if (a.data['room'] != b.data['room'] or any(
+                    a.data['result'][key] != b.data['result'][key]
+                    for key in ('seed', 'stress', 'delay_aware', 'noise_m')) or
                     a.trace[0]['ranges'] != b.trace[0]['ranges']):
                 raise ValueError('Expected matched rooms and initial sweeps')
             est = Estimate(b.trace)
@@ -153,14 +166,14 @@ def render(pairs, output, speed):
             for k in range(math.ceil(FPS*(end/speed + 2))):
                 t = min(end, k*speed/FPS)
                 frame = np.full((900, 1600, 3), DARK, np.uint8)
-                text(frame, 48, 52, 'ARGUS   /   V3 ALPHA     +     SIMULATION', MINT, .66, 2)
+                text(frame, 48, 52, 'ARGUS   /   OFFLINE NAVIGATION     +     SIMULATION', MINT, .66, 2)
                 title = f"{info['room'].upper()}    /    SEED {info['seed']}    /    {info['stress'].upper()}"
                 text(frame, 48, 111, title, INK, 1.03, 2)
                 text(frame, 1310, 103, f'{speed}x playback', SOFT)
-                a.frame(frame, 48, 'V2.2', t)
-                i = b.frame(frame, 568, 'V3 alpha', t)
+                a.frame(frame, 48, LABELS[a.data['result']['policy']], t)
+                i = b.frame(frame, 568, LABELS[info['policy']], t)
                 est.frame(frame, i)
-                text(frame, 48, 815, 'Shaded floor: 16 cm reference strip.   Gold: suggested route in the estimated frame.   Fit: scan agreement.', SOFT, .70)
+                text(frame, 48, 815, 'Shading shows the 16 cm strip.   Gold shows the proposed route.   Peak error compares position to simulation truth.', SOFT, .66)
                 cv2.line(frame, (48, 856), (1538, 856), (66, 48, 29), 6)
                 cv2.line(frame, (48, 856), (48+round(1490*t/end), 856), MINT, 6)
                 p.stdin.write(frame.tobytes())
@@ -172,10 +185,12 @@ def render(pairs, output, speed):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
+    parser.add_argument('--before', choices=LABELS, default='loops')
+    parser.add_argument('--after', choices=('v3', 'v31'), default='v3')
     parser.add_argument('--speed', type=int, choices=(5, 10, 20, 90), default=10)
     args = parser.parse_args()
-    pairs = [(file, file.with_name(file.name.replace('-loops-', '-v3-')))
-             for file in sorted(args.folder.glob('*-loops-*.json'))]
+    pairs = [(file, file.with_name(file.name.replace(f'-{args.before}-', f'-{args.after}-')))
+             for file in sorted(args.folder.glob(f'*-{args.before}-*.json'))]
     if not pairs:
         parser.error('Run v3.experiments first')
     render(pairs, args.folder/'comparison.mp4', args.speed)

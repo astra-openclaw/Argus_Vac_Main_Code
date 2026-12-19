@@ -2,6 +2,22 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Argus offline - Compare V3 and V3.1",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": ["-B", "-m", "argus_avoidance.v3.experiments", "demo", "${input:runFolder}", "--policies", "v3", "v31"],
+      "options": { "cwd": "${workspaceFolder}/robot_control/argus_avoidance" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Argus offline - Render V3 and V3.1",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": ["-B", "-m", "argus_avoidance.v3.replay", "${input:runFolder}", "--before", "v3", "--after", "v31"],
+      "options": { "cwd": "${workspaceFolder}/robot_control/argus_avoidance" },
+      "problemMatcher": []
+    },
+    {
       "label": "Argus offline - V3 doorway",
       "type": "process",
       "command": "${command:python.interpreterPath}",
@@ -86,7 +102,7 @@
       "id": "runFolder",
       "type": "promptString",
       "description": "New folder for a simulation, same folder for measurements and replay",
-      "default": ".state/v3-demo"
+      "default": ".state/v31-demo"
     }
   ]
 }

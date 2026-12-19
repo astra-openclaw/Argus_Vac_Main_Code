@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 480" role="img" aria-labelledby="title desc">
+<title id="title">Reference traversal over 60 minutes</title>
+<desc id="desc">V3.1 led V3 at 30 minutes but gained only 1.37 percentage points in the second half. All three missed 70 percent.</desc>
+<rect width="980" height="480" rx="16" fill="#0f1c2b"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#eff5fc">
+<text x="38" y="44" font-size="26" font-weight="600">One continuous hour in Alcove A</text>
+<text x="38" y="73" font-size="17" fill="#c1d0df">16 cm reference strip  ·  Nominal conditions  ·  Seed 41  ·  Simulated</text>
+<path d="M78 415H800" stroke="#33485c"/><text x="62" y="420" font-size="15" text-anchor="end" fill="#c1d0df">0%</text>
+<text x="78" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">0</text>
+<path d="M78 365H800" stroke="#33485c"/><text x="62" y="370" font-size="15" text-anchor="end" fill="#c1d0df">10%</text>
+<text x="198" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">10</text>
+<path d="M78 315H800" stroke="#33485c"/><text x="62" y="320" font-size="15" text-anchor="end" fill="#c1d0df">20%</text>
+<text x="318" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">20</text>
+<path d="M78 265H800" stroke="#33485c"/><text x="62" y="270" font-size="15" text-anchor="end" fill="#c1d0df">30%</text>
+<text x="438" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">30</text>
+<path d="M78 215H800" stroke="#33485c"/><text x="62" y="220" font-size="15" text-anchor="end" fill="#c1d0df">40%</text>
+<text x="558" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">40</text>
+<path d="M78 165H800" stroke="#33485c"/><text x="62" y="170" font-size="15" text-anchor="end" fill="#c1d0df">50%</text>
+<text x="678" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">50</text>
+<path d="M78 115H800" stroke="#33485c"/><text x="62" y="120" font-size="15" text-anchor="end" fill="#c1d0df">60%</text>
+<text x="798" y="445" font-size="15" fill="#c1d0df" text-anchor="middle">60</text>
+<text x="827" y="445" font-size="15" fill="#c1d0df">minutes</text>
+<polyline points="78,414.7 90,377.0 102,338.7 114,319.5 126,303.7 138,288.3 150,270.9 162,262.4 174,248.2 186,242.4 198,240.4 210,238.3 222,225.5 234,222.9 246,222.6 258,212.7 270,211.5 282,211.2 294,203.1 306,198.2 318,194.5 330,192.7 342,191.5 354,190.2 366,189.1 378,188.0 390,186.8 402,185.4 414,161.0 426,155.8 438,155.1 450,154.8 462,154.3 474,154.2 486,154.2 498,154.1 510,154.1 522,153.3 534,153.2 546,152.2 558,150.7 570,148.0 582,147.9 594,147.8 606,147.8 618,147.8 630,147.8 642,144.2 654,142.7 666,141.3 678,141.3 690,141.1 702,141.1 714,141.1 726,140.4 738,137.2 750,136.7 762,136.7 774,136.7 786,135.5 798,135.5" fill="none" stroke="#ffca75" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="798" cy="135.50952686790833" r="4" fill="#ffca75"/><path d="M803 135.50952686790833L826 110" stroke="#ffca75" fill="none"/>
+<text x="834" y="115" fill="#ffca75" font-size="17" font-weight="600">V2.2  55.90%</text>
+<polyline points="78,414.7 90,361.8 102,326.3 114,293.5 126,274.0 138,252.4 150,239.7 162,231.5 174,227.0 186,226.1 198,224.2 210,207.8 222,197.4 234,191.5 246,189.9 258,189.4 270,189.1 282,187.6 294,186.7 306,186.6 318,184.7 330,184.4 342,184.3 354,184.2 366,184.2 378,184.1 390,184.1 402,184.1 414,183.7 426,183.7 438,183.5 450,183.5 462,182.0 474,173.0 486,170.4 498,168.5 510,166.6 522,165.1 534,164.7 546,162.7 558,159.6 570,159.2 582,155.8 594,154.8 606,153.9 618,153.5 630,153.3 642,152.7 654,152.7 666,147.7 678,147.5 690,146.0 702,145.6 714,145.1 726,145.1 738,145.1 750,145.1 762,145.1 774,145.1 786,144.8 798,144.8" fill="none" stroke="#84bfff" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="798" cy="144.82230785698994" r="4" fill="#84bfff"/><path d="M803 144.82230785698994L826 152" stroke="#84bfff" fill="none"/>
+<text x="834" y="157" fill="#84bfff" font-size="17" font-weight="600">V3  54.04%</text>
+<polyline points="78,414.7 90,364.0 102,327.8 114,308.7 126,290.0 138,272.8 150,267.9 162,246.4 174,237.2 186,218.6 198,213.8 210,197.8 222,192.0 234,188.5 246,187.6 258,176.6 270,176.1 282,175.4 294,175.4 306,173.3 318,172.1 330,171.5 342,169.7 354,168.4 366,166.0 378,163.3 390,162.5 402,161.9 414,160.3 426,159.7 438,156.9 450,156.8 462,156.1 474,154.2 486,153.9 498,153.9 510,153.8 522,153.0 534,153.0 546,151.7 558,151.7 570,151.7 582,151.7 594,151.4 606,151.2 618,151.2 630,151.2 642,151.2 654,151.2 666,151.2 678,151.2 690,151.2 702,151.2 714,151.2 726,151.1 738,151.1 750,151.1 762,151.1 774,151.0 786,150.1 798,150.1" fill="none" stroke="#66e2bc" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="798" cy="150.06743737957612" r="4" fill="#66e2bc"/><path d="M803 150.06743737957612L826 195" stroke="#66e2bc" fill="none"/>
+<text x="834" y="200" fill="#66e2bc" font-size="17" font-weight="600">V3.1  52.99%</text>
+</g>
+</svg>

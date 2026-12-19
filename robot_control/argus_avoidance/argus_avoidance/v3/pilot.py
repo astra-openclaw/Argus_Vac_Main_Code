@@ -50,13 +50,19 @@ class Pilot:
         area = (self.gains[-1][1] - count) * CELL**2
         self.revisit = now - start >= 60. and area < self.grid.footprint.width_cm / 100
 
+    def guidance(self, now, radius):
+        return plan(self.grid, radius, revisit=self.revisit)
+
+    def preference(self, deg, reach, target, gain, history):
+        return 0.
+
     def suggest(self, now, sweep, pose, body, angles, pivot_travel, history):
         if not self.fresh:
             return None, 90., 90.
         scan = sweep.scan(*pose)
         history.moved(self.x, self.y)
         radius = math.hypot(max(body.front, body.rear), body.half_width) + body.margin
-        self.route = plan(self.grid, radius, revisit=self.revisit)
+        self.route = self.guidance(now, radius)
         target = bearing(self.route, self.yaw)
         px, py = endpoints(scan)
         forward = pivot_gap(scan, body, pivot_travel) > 0
@@ -98,6 +104,7 @@ class Pilot:
                 score -= history.penalty(self.x, self.y, yaw)
             else:
                 score += .45 if not history else 4.
+            score += self.preference(deg, reach, target, gain, history)
             ranked.append((score, deg))
         # Check proposed exits in rank order. The adapter independently checks
         # the final choice on this sweep and vetoes later obstructions.
