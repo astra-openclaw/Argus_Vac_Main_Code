@@ -12,7 +12,7 @@ The Orange Pi reads LiDAR scans and plans motion. The ESP32 hosts the phone inte
 
 [Simulation and benchmark instructions](robot_control/argus_avoidance/CLOSED_LOOP_V2.md) · [Design discussion](https://github.com/minesoil/Argus_Vac_Main_Code/issues/3) · [Manual review](https://github.com/minesoil/Argus.vac-manual/pull/2)
 
-The experimental controller is not wired to physical motor outputs. Start with the offline checks below. The delay-aware option reached the timer in 36/48 stress trials, not 48/48. See [paired baseline](robot_control/argus_avoidance/robustness_v2_results.csv) and [candidate results](robot_control/argus_avoidance/delay_v2_results.csv). A timed finish does not demonstrate complete coverage or physical safety.
+The experimental controller is not wired to physical motor outputs. Start with the offline checks below. The [December 19 rerun](robot_control/argus_avoidance/results/2026-12-19/README.md) recorded 35/48 timer finishes with delay compensation and 27/48 with recovery alone. On December 18 the corresponding figures were 36/48 and 29/48. See [paired baseline](robot_control/argus_avoidance/robustness_v2_results.csv) and [candidate results](robot_control/argus_avoidance/delay_v2_results.csv). A timed finish does not demonstrate complete coverage or physical safety.
 
 ## Offline checks
 
@@ -28,7 +28,7 @@ Keep local Wi-Fi settings in an untracked `config.h` beside the [example](robot_
 
 The Orange Pi ran [df71dbe](https://github.com/minesoil/Argus_Vac_Main_Code/commit/df71dbe4f49c735c41482fbb86fffb952edcf84b). The ESP32 and Mega retained their existing firmware. The first run lost the short front wall. The second stopped at the mapped clearance check before pivoting. Neither completed the turn.
 
-The [field report and room coverage proposal](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/progress/2026-12-16-navigation.md) compares the recorded motion with the simulation. The proposed navigation changes remain unimplemented.
+The [field report and room coverage proposal](https://github.com/minesoil/Argus.vac-manual/blob/main/robot_control/progress/2026-12-16-navigation.md) compares the recorded motion with the simulation. V2 now explores alternate routes in simulation. The deployed controller is unchanged.
 
 ## December 17 prototype roadmap
 

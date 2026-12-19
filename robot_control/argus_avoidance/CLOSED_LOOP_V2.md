@@ -1,5 +1,7 @@
 # V2 closed-loop baseline — offline only
 
+[December 19 half-turn fix and rerun](results/2026-12-19/README.md) · The original results below are preserved for comparison.
+
 From robot_control/argus_avoidance with NumPy and OpenCV installed:
 
     python -m argus_avoidance.closed_loop_v2 doorway --seed 1 --output doorway-1.json
