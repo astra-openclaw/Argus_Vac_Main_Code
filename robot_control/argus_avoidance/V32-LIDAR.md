@@ -2,6 +2,21 @@
 
 This is a capture and offline matching experiment. The live wall gate, clearance envelope, watchdog settings, pilot, phone routes and drive permissions are unchanged. No Pi service or board was updated.
 
+## Marked travel replay
+
+The original private 300-sweep recording contains one null at sweep 48, sector 67. Reproduce from the package root with a local recording path.
+
+```bash
+python -m argus_avoidance.v3.travel32 move03.json
+python -m argus_avoidance.v3.travel32 --study-gap --study-fit move03.json
+```
+
+Strict replay stopped after 47 accepted scans. Gap handling alone accepted 48 before losing registration. The offline gap option omits one null ray per recording and excludes the edge across it in both directions. It never fills in clearance. The experimental fit uses 25 mm keyframes, damped fine corrections and up to 25 iterations. Both options are rejected during live capture. An interrupted capture now saves previously checked rows under a separate format that tracking rejects.
+
+Together the options accepted 293/300 with three reference changes. The endpoint was 110.85 mm forward, 21.72 mm left and −0.65° against a nominal straight 150 mm move. The front range shortened about 150 mm. A single range cannot measure lateral position or yaw. This recording informed tuning and is unsuitable as independent validation.
+
+On sweeps 65–300 alone, strict replay accepted 209 on the Pi but lost registration after 26 accepted on the workstation. The experimental workstation run accepted 227/236 with a 2.7 mm endpoint offset. Investigate the first differing match on both platforms and test fresh measured moves before considering control.
+
 ## What the reader retains
 
 The C1 reader decodes a clockwise angle, distance and quality for each node. It counts all decoded nodes, including invalid returns. For navigation it retains the nearest valid distance per 5° sector. Quality zero and distances outside 0.05–12 m are discarded. A sector with no valid measurement remains unknown. The phone also quantizes distance in 5 cm steps. The Pi bridge supplies the 72 minima before phone quantization.

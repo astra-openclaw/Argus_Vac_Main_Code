@@ -42,13 +42,18 @@ def binned(sweep, pose):
     return cloud(sweep.ranges, np.arange(72)*5.+2.5, pose)
 
 
-def _segments(ref):
+def _segments(ref, gap=None):
     # Adjacent surface segments can come from furniture or walls. Break at
     # likely depth discontinuities. Reject weak geometry even with zero error.
     edge = np.roll(ref, -1, axis=0)-ref
     length = np.linalg.norm(edge, axis=1)
     step = math.tau/len(ref)
     keep = (length > .002) & (length < np.minimum(.48, .024+2.1*step*np.linalg.norm(ref, axis=1)))
+    if gap is not None:
+        if len(ref) != 71 or type(gap) is not int or not 0 <= gap < 72:
+            raise ValueError('Invalid missing sector')
+        # The filtered points retain sector order. Never connect across a hole.
+        keep[(gap-1) % 71] = False
     start = ref[keep]
     tangent = edge[keep]/length[keep, None]
     normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
@@ -104,9 +109,9 @@ def _nearest(point, segments, limit):
     return normal[j], line[i, j], dist2[i, j]
 
 
-def _solve(segments, src):
+def _solve(segments, src, study_fit=False):
     pose = np.zeros(3)
-    for iteration in range(12):
+    for iteration in range(25 if study_fit else 12):
         c, s = math.cos(pose[2]), math.sin(pose[2])
         rotated = src @ np.array([[c, s], [-s, c]])
         point = rotated + pose[:2]
@@ -139,17 +144,21 @@ def _solve(segments, src):
             if median > .018:
                 return Match('large_residual', support=count)
             return Match('matched', tuple(map(float, pose)), count, median)
+        # Dampen fine updates when nearby segments alternate. The convergence
+        # test above still uses the full correction, before damping.
+        if study_fit and iteration >= 3:
+            change *= .55
         pose += change
         if math.hypot(*pose[:2]) > .10 or abs(pose[2]) > math.radians(6):
             return Match('outside_window', support=count)
     return Match('no_convergence')
 
 
-def align(reference, current):
+def align(reference, current, *, reference_gap=None, current_gap=None, study_fit=False):
     """Require agreement in both directions. Never integrate a rejected pose."""
     # A locally well-conditioned fit can still have repeated orientations.
     # Compare surfaces, not array indices, even if sampling shifted.
-    ref_edges, cur_edges = _segments(reference), _segments(current)
+    ref_edges, cur_edges = _segments(reference, reference_gap), _segments(current, current_gap)
     for points, edges in ((reference, ref_edges), (current, cur_edges)):
         if len(edges[0]) < 16:
             return Match('fragmented')
@@ -159,10 +168,10 @@ def align(reference, current):
             _, _, dist2 = _nearest(rotated, edges, .035)
             if np.mean(dist2 < .035**2) > .85:
                 return Match('rotational_alias')
-    a = _solve(ref_edges, current)
+    a = _solve(ref_edges, current, study_fit)
     if a.pose is None:
         return a
-    b = _solve(cur_edges, reference)
+    b = _solve(cur_edges, reference, study_fit)
     if b.pose is None:
         return Match('reverse_'+b.reason)
     x, y, yaw = a.pose

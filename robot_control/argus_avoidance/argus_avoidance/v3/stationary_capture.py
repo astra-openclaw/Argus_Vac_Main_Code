@@ -19,7 +19,7 @@ def controller():
 
 
 def capture(profile, reader, samples, fetch=controller, clock=time.monotonic,
-            sleep=time.sleep, *, detailed=False):
+            sleep=time.sleep, *, detailed=False, progress=None):
     """No serial port or drive client. Discard the session on ownership changes."""
     if type(samples) is not int or not 2 <= samples <= 300:
         raise ValueError('Expected 2 to 300 samples')
@@ -51,6 +51,8 @@ def capture(profile, reader, samples, fetch=controller, clock=time.monotonic,
             row['returns'] = frame.returns
         rows.append(row)
         last, finish = s.sequence, s.finished
+        if progress is not None:
+            progress(row)
         if len(rows) < samples:
             sleep(max(0., due-clock()))
     return dict(format=FORMAT, pose=pose, samples=samples, rows=rows)
