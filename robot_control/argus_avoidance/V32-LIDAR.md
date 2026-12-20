@@ -96,6 +96,18 @@ All 72 recorded minima per turn were reproduced from the individual returns, inc
 
 ## Limits and next decision
 
+### Motor-off tracking across reference changes
+
+The travel study records the bridge at about 5 Hz and processes the recording after capture. It only reads the stopped controller. Replay the private file from the isolated preview directory with the following command.
+
+```sh
+../v3-test/.venv/bin/python -B -m argus_avoidance.v3.travel32 move01.json
+```
+
+Adding `--profile ../avoidance/.state/roam.json --samples 180` with a new filename records a fresh sequence before replay. A reference changes after 4 cm or 2.5° of accepted motion. Each local fit still has a 10 cm and 6° limit. The reference estimate must agree with the estimate through the previous accepted scan. Three consecutive failed comparisons end the track. A stream fault or an unconfirmed last observation suppresses the endpoint. Small errors can accumulate across reference changes. This study does not control the wheels.
+
+The final accepted pose and the median of the last five accepted poses are separate fields. The median can lag during movement. For synthetic 25 cm straight travel the endpoint was 25.15 cm forward. A simulated 15° turn gave 14.93°. A combined 20 cm and 10° change gave 20.38 cm and 10.17°. Twelve targeted tests passed. A 180-sweep Pi recording had 177 accepted scans and no reference changes. Forward range varied by less than 5 mm. That recording cannot validate 15 cm travel.
+
 ### Rolling endpoint map
 
 Run from the isolated preview with drive power off. Use a new private output filename for each run.
