@@ -17,6 +17,12 @@ Together the options accepted 293/300 with three reference changes. The endpoint
 
 On sweeps 65–300 alone, strict replay accepted 209 on the Pi but lost registration after 26 accepted on the workstation. The experimental workstation run accepted 227/236 with a 2.7 mm endpoint offset. Investigate the first differing match on both platforms and test fresh measured moves before considering control.
 
+### Cross-platform follow-up
+
+Both hosts read identical stationary input. Nearly equal distances to adjacent segments can select different surface normals. The revised matcher breaks squared-distance ties within 1e-12 m² by segment order. The experimental fit prefers smaller absolute line residual before segment order. Neither method groups points across an inlier threshold. Sparse and dense searches use the same ranking and retain the chosen segment's measured distance.
+
+With identical updated modules loaded in memory, Pi and Windows both accepted 227/236 on strict stationary replay and returned −2.26 mm forward, −1.50 mm left and 0.09°. Both experimental movement replays accepted 287/300 and returned 113.00 mm forward, 23.04 mm left and −0.87°. Compared with the earlier experimental result, six fewer fits passed and the reported lateral displacement grew. The forward estimate remains 37 mm short. These are tuning results on one recording. No installation or drive test occurred.
+
 ## What the reader retains
 
 The C1 reader decodes a clockwise angle, distance and quality for each node. It counts all decoded nodes, including invalid returns. For navigation it retains the nearest valid distance per 5° sector. Quality zero and distances outside 0.05–12 m are discarded. A sector with no valid measurement remains unknown. The phone also quantizes distance in 5 cm steps. The Pi bridge supplies the 72 minima before phone quantization.

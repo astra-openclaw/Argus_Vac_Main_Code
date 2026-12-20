@@ -61,7 +61,7 @@ def _segments(ref, gap=None):
     return mid, tangent, normal, .5*length[keep]
 
 
-def _dense_nearest(point, segments, limit):
+def _dense_nearest(point, segments, limit, study_fit=False):
     """Only search bearings capable of reaching the inlier radius.
 
     A segment within limit of a query must have its midpoint within
@@ -91,20 +91,32 @@ def _dense_nearest(point, segments, limit):
     extra = np.maximum(0., abs(np.einsum('ij,ij->i', delta, tangent[j]))-half[j])
     squared = line**2 + extra**2
     best = np.minimum.reduceat(squared, starts)
-    # Use original segment order to reproduce exhaustive tie breaking.
-    index = np.minimum.reduceat(np.where(squared == best[i], j, len(order)), starts)
-    return normal[index], np.einsum('ij,ij->i', point-mid[index], normal[index]), best
+    rank = _tie_rank(squared, best[i], line, limit, study_fit)
+    preferred = np.minimum.reduceat(rank, starts)
+    index = np.minimum.reduceat(np.where(rank == preferred[i], j, len(order)), starts)
+    chosen = np.minimum.reduceat(np.where(j == index[i], squared, np.inf), starts)
+    return normal[index], np.einsum('ij,ij->i', point-mid[index], normal[index]), chosen
 
 
-def _nearest(point, segments, limit):
+def _tie_rank(squared, best, line, limit, study_fit):
+    """Shared endpoint ties use segment order, with a study-only alternative.
+
+    Never rank across the inlier boundary. Only the ranking key is rounded.
+    """
+    tied = ((squared <= best + 1e-12) & ((squared < limit**2) == (best < limit**2)))
+    return np.where(tied, np.round(abs(line), 12) if study_fit else 0., np.inf)
+
+
+def _nearest(point, segments, limit, study_fit=False):
     if len(point) >= 180:
-        return _dense_nearest(point, segments, limit)
+        return _dense_nearest(point, segments, limit, study_fit)
     mid, tangent, normal, half = segments
     delta = point[:, None, :]-mid
     line = np.einsum('ijk,jk->ij', delta, normal)
     excess = np.maximum(0., abs(np.einsum('ijk,jk->ij', delta, tangent))-half)
     dist2 = line**2 + excess**2
-    j = dist2.argmin(axis=1)
+    rank = _tie_rank(dist2, dist2.min(axis=1, keepdims=True), line, limit, study_fit)
+    j = rank.argmin(axis=1)
     i = np.arange(len(point))
     return normal[j], line[i, j], dist2[i, j]
 
@@ -117,7 +129,7 @@ def _solve(segments, src, study_fit=False):
         point = rotated + pose[:2]
         # Closest finite segment. A segment cannot explain hits far beyond its end.
         limit = .11 if iteration < 3 else .045
-        normal, residual, dist2 = _nearest(point, segments, limit)
+        normal, residual, dist2 = _nearest(point, segments, limit, study_fit)
         inliers = dist2 < limit**2
         count = int(inliers.sum())
         if count < max(18, .55*len(src)):
