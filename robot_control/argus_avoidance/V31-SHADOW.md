@@ -1,5 +1,7 @@
 # V3.1 read-only Pi integration · 19 December 2026
 
+> **20 December follow-up.** The [V3.2 travel study](V32-LIDAR.md) documents the revised matcher and both independent capture failures. See the [operator handoff](https://github.com/minesoil/Argus.vac-manual/blob/docs/v31-shadow/robot_control/navigation-v31/HANDOFF-V32.md) before continuing. The V3.1 diagnostics below remain read-only.
+
 **No motor output.** This is a separate diagnostic package based on the [offline study](results/2026-12-19-v31/README.md). The active bridge and phone controller are unchanged. The watchdog described below is staged only. The active endpoint can still serve a cached sweep.
 
 ## Current status

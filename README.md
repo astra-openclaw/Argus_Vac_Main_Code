@@ -1,5 +1,11 @@
 # Argus Vac · Master code
 
+## V3.2 LiDAR validation · 20 December 2026
+
+[Next-session handoff](https://github.com/minesoil/Argus.vac-manual/blob/docs/v31-shadow/robot_control/navigation-v31/HANDOFF-V32.md) · [Technical study and offline replay](robot_control/argus_avoidance/V32-LIDAR.md) · [Earlier stationary diagnostics](robot_control/argus_avoidance/V31-SHADOW.md)
+
+The current work measures travel from saved LiDAR sweeps. The latest experimental move03 replay estimated 113 mm forward for a reported 150 mm roll. Both follow-ups lost strict tracking. A separate endpoint fit on a lifted placement cannot verify continuous motion. The Pi still uses older navigation for phone Roam. Keep drive power off. No V3.2 floor run has been approved.
+
 The Orange Pi reads LiDAR scans and plans motion. The ESP32 hosts the phone interface and relays commands. The Arduino Mega drives the wheels.
 
 | Component | Source | Tests |

@@ -23,6 +23,44 @@ Both hosts read identical stationary input. Nearly equal distances to adjacent s
 
 With identical updated modules loaded in memory, Pi and Windows both accepted 227/236 on strict stationary replay and returned −2.26 mm forward, −1.50 mm left and 0.09°. Both experimental movement replays accepted 287/300 and returned 113.00 mm forward, 23.04 mm left and −0.87°. Compared with the earlier experimental result, six fewer fits passed and the reported lateral displacement grew. The forward estimate remains 37 mm short. These are tuning results on one recording. No installation or drive test occurred.
 
+## Independent motor-off travel follow-up (move04 and move05)
+
+These two 300-sweep recordings followed move03 tuning. The operator confirmed that motor power was off before move04. The physical distances below are operator estimates. Both strict replays returned LOST and suppressed the endpoint. move04 failed with `incomplete` at sweep 2. move05 failed with `registration` after 66 accepted sweeps.
+
+| Recording | Reported movement | Strict accepted / recorded | Missing readings | Strict endpoint |
+|---|---|---:|---:|---|
+| move04 | About 15 cm manual travel | 1/300 | 57 | Unavailable |
+| move05 | About 20 cm lift-and-place with shades closed | 66/300 | 2 | Unavailable |
+
+### Missing sectors and range changes
+
+All 57 missing move04 readings were in sector 67, which also contained the single missing reading in move03. The counts within the three planned timing windows were 27/50, 10/15 and 20/235. Actual movement timing was unverified. Comparing medians of the first and last 40 sweeps, sectors 1–3 shortened from 103.96 to 88.98 cm, 103.99 to 92.19 cm and 110.87 to 90.01 cm, respectively. The decreases were 14.98, 11.80 and 20.86 cm.
+
+For move05 the operator estimated the window at 10–20° front-right and reported closing the shades. The chassis was lifted and placed in approximately two stages (15 cm followed by 5 cm). Both missing readings occurred in sector 67, at sweeps 86 and 90 (one-based). The table compares median ranges over the first and last 40 sweeps.
+
+| Sector index | Final minus initial (cm) |
+|---:|---:|
+| 0 | −15.95 |
+| 1 | −18.91 |
+| 2 | −17.73 |
+| 3 | −18.35 |
+| 4 | −17.52 |
+| 36 | +8.10 |
+| 37 | −5.51 |
+| 38 | −12.01 |
+| 39 | −11.77 |
+| 40 | −20.29 |
+
+Median front-sector shortening was 17.73 cm. The rear-sector changes did not consistently support forward displacement. Five-second median ranges transitioned around 15–20 seconds and then remained near 86.7–87.1 cm at the front and 104.7–105.0 cm at rear sector 38 through 60 seconds. The source of the rear return is unidentified. The range changes describe observed scene geometry and may include changes in the surroundings or heading. The two trial conditions differed in movement method and other uncontrolled factors, so the reduced missing-reading count cannot establish a benefit from closing the shades.
+
+### Separate exploratory move05 endpoint fit
+
+An offline symmetric nearest-segment comparison used median values of the 72 sectors. It limited adjacent edges to 20 cm and minimized the robust distance loss d²/(d² + g²) with g = 2, 4 and 8 cm. Initialization was 18 cm forward, −2 cm lateral and 3° in scan coordinates. It compared zero-based sweep slices 0:40 with 260:300 and 30:55 with 120:145. The exploratory fit suggested approximately 18.6 cm forward and 3° of rotation. The fitted side line over sectors 48–64 changed by 3.24°.
+
+This calculation used two stationary aggregate views after capture. It is conditioned on the selected windows and initial pose, so it cannot validate continuous tracking, measure the actual path or replace independently measured ground truth. Neither recording returned a strict endpoint. Both exceed the one-gap budget of the offline gap study. Further independent measured offsets, repeated stationary controls and investigation of sector 67 gaps and ESP32 link stability are required before evaluating a control integration. These recordings do not establish powered readiness.
+
+See the [next-session handoff](https://github.com/minesoil/Argus.vac-manual/blob/docs/v31-shadow/robot_control/navigation-v31/HANDOFF-V32.md) and [full method and fit table](https://github.com/minesoil/Argus.vac-manual/blob/docs/v31-shadow/robot_control/progress/2026-12-20-v32.md).
+
 ## What the reader retains
 
 The C1 reader decodes a clockwise angle, distance and quality for each node. It counts all decoded nodes, including invalid returns. For navigation it retains the nearest valid distance per 5° sector. Quality zero and distances outside 0.05–12 m are discarded. A sector with no valid measurement remains unknown. The phone also quantizes distance in 5 cm steps. The Pi bridge supplies the 72 minima before phone quantization.
