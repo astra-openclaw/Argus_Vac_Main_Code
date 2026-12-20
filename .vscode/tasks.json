@@ -2,6 +2,14 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Argus offline - Simulate 0.72 degree sampling",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": ["-B", "-m", "argus_avoidance.v3.scan_study", "--synthetic-500"],
+      "options": { "cwd": "${workspaceFolder}/robot_control/argus_avoidance" },
+      "problemMatcher": []
+    },
+    {
       "label": "Argus offline - Replay local LiDAR study",
       "type": "process",
       "command": "${command:python.interpreterPath}",

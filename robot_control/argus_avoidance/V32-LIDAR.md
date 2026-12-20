@@ -49,10 +49,55 @@ The experiment uses eight room layouts, seeds 37 and 97, 5 mm Gaussian ray noise
 
 One reverse fit failed to converge at 72 bins. The synthetic dense case is an experiment, not a measured C1 upgrade. No room coverage or safety gain follows from this small comparison alone.
 
+## Nominal 0.72° comparison
+
+Run `python -B -m argus_avoidance.v3.scan_study --synthetic-500` to repeat the same 64 poses at an ideal 500 equally spaced samples per turn. Sector minima are computed by angle because 500 is not evenly divisible by 72. Both arms use the same simulated returns. The values below describe the synthetic model only. Actual angles, missed returns, sensor noise, rolling distortion and Pi processing deadlines still require measurement.
+
+| Input | Matched | Median / max position error | Median / max heading error |
+|---|---:|---:|---:|
+| 72 minima from 500 rays | 63/64 | 1.199 / 2.914 mm | 0.054° / 0.206° |
+| 500 synthetic rays | 64/64 | 0.640 / 1.345 mm | 0.015° / 0.068° |
+
+One sector fit did not converge. Median and maximum errors cover accepted pairs. This command changes no hardware settings.
+
+For inputs of at least 180 points, the offline matcher limits candidate segments by bearing. A segment within the residual limit must have its midpoint within that limit plus half the segment length. A test checks the inlier mask, normals, residuals and squared distances against exhaustive search at all three gates, including angle wrap and the origin.
+
+On the Pi, one synthetic lounge pair with a 50 mm forward shift took a median 150.0 ms per 500-ray match before this change and 23.9 ms afterward, versus 5.2 ms for 72 sectors in the latter test. Each timing used one warmup and five repeats of the same pair. This excludes acquisition, mapping and control. The 360- and 500-ray studies retained the same reported outcomes and errors. Only the diagnostic ran in memory. The installed bridge still publishes 72 minima.
+
+## Measured offset study
+
+Use two equal-length stationary recordings taken before and after one independently measured straight displacement. Keep the chassis heading, sensor pose and room unchanged. Record the signed forward distance between marks for the same chassis point. The example assumes a measured 50 mm forward shift.
+
+```sh
+python -B -m argus_avoidance.v3.offset_study .state/v32/before.json .state/v32/after.json --forward-mm 50
+```
+
+The estimator sees only geometry. The ruler value enters the error calculation afterward. The report compares the first scan with later scans at each stop, pairs observations by index across the two stops and counts rejected matches. Only forward error has an independent reference. Lateral and heading estimates help flag accidental turns or sideways motion. Twenty pairs from one placement change are still one physical trial. Mismatched sensor poses, overlapping sequences, bad sweeps and inconsistent detail streams invalidate the comparison. Detailed input requires the optional single-owner capture path on both sides.
+
+As a zero-motion control, splitting the earlier 40-sweep stationary recording in half gave 19/20 matches and one convergence failure. The median forward estimate was −0.245 mm, spanning −1.329 to +1.117 mm. This does not validate physical travel.
+
+The first motor-off forward displacement was reported as 150 mm. Two sets of 20 stationary scans bracketed the move. The reported shift exceeded the matcher's 100 mm window. All 20 pairwise fits rejected for low overlap. The median range in the forward sector shortened by 149.75 mm. This independent range observation does not establish an axle pose or the accuracy of the manual reference. The operator reported being in the rear/side field during handling. The recorder sampled the two endpoints only.
+
+One subsequent sweep contained 992 nodes over 194 ms. The report flags node counts above 1.5 times each recording's median for review. It does not assume a cause or discard those samples. Removing that sweep from the forward range calculation changed the reduction to 149.625 mm. The comparison reports the forward sector separately and exits 2 if there are no matches. The reference never expands the search window.
+
+For the next reported move of 50 mm, the new 20-sweep set was paired with the previous endpoint. All wheel commands remained disabled in the diagnostic. Of 20 pairs, 17 matched, two failed forward convergence and one failed reverse convergence. Accepted estimates ranged from 44.23 to 52.35 mm forward with median 48.20 mm. Median leftward displacement was 5.09 mm and heading change −1.03°. The front-sector range shortened by 50.38 mm. Removing the pair containing the 992-node sweep left 16/19 matched and 48.56 mm median forward. The reference distance was operator-reported and its precision is unknown. This is one motor-off translation, not odometry calibration.
+
+## Individual C1 returns on the Pi
+
+The operator authorized two brief maintenance windows with motor power reported off. The first diagnostic hit the staged two-second startup deadline. A separate bounded observer used the original reader and saw the first complete revolution after 2.19 s. This is consistent with a slow startup but does not establish a cause for prior freezes. No watchdog setting changed. During each pause only one reader owned the scanner. After each pause the original bridge was restored with the same controller identity, zero wheel commands, no pending Start and six advancing fresh sweeps.
+
+The second window retained 20 consecutive startup revolutions locally. Run the quality report from the package directory on a private copy.
+
+```sh
+python -B -m argus_avoidance.v3.dense_audit .state/v32/dense-still-01.json
+```
+
+All 72 recorded minima per turn were reproduced from the individual returns, including unknowns. Of 8,796 decoded nodes, 7,228 had valid range and quality. Valid points per turn ranged from 273 to 472. Revolution times varied from 68 to 109 ms and median angular spacing per turn ranged from 0.656° to 1.016°. The widest gap was 5.17–7.38° and consistently centered 25.55–26.33° left of forward. Seven sweeps had an empty sector and the remaining thirteen failed the detailed matcher's missing-arc check. Exit 2 is expected and no dense pose was accepted. This brief startup recording cannot characterize steady-state performance or establish whether the gap comes from the room or the robot.
+
 ## Limits and next decision
 
 All 432 offline Python tests passed, along with browser, ESP32 host and Mega host checks. In-memory Pi replay reproduced the workstation match counts for previews A and B, averaging 11.39 and 10.66 ms per sweep respectively for the 72-sector analysis. These are short offline averages, not worst-case real-time guarantees.
 
 The experimental matcher fits points to nearby surface segments with robust weights in both directions. It rejects poor overlap, weakly constrained geometry, some rotational repetitions, large residuals, inconsistent inverse fits and motion outside a 10 cm / 6° search window. No poses are integrated. Tests cover repeated objects with shifted sampling, circular geometry, sparse arcs and unrelated scenes. Other symmetries and moving objects can still give convincing false fits.
 
-Before using relative registration in a pilot, measure real displacements independently in a motor-off fixture, compare the same sweeps at both resolutions, characterize false accepts, and measure dense processing time on the Pi. Keep control disabled until separate supervised validation. Earlier operator reports of successful powered Stop on the legacy controller are retained. The new host checks also reject delayed commands after Stop and a simulated link reset, and after assisted-manual guard expiry and refresh. They do not verify flashed builds or braking.
+Before using relative registration in a pilot, check whether the front-left gap persists after spin-up and at another orientation. Compare both resolutions on the same measured moves and characterize false accepts. Keep control disabled until separate supervised validation. Earlier operator reports of successful powered Stop on the legacy controller are retained. The new host checks also reject delayed commands after Stop and a simulated link reset, and after assisted-manual guard expiry and refresh. They do not verify flashed builds or braking.

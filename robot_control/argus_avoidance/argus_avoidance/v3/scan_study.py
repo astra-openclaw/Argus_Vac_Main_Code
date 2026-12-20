@@ -132,14 +132,23 @@ def study(pose, rows):
                 relative_mm=stats(translation), relative_deg=stats(heading))
 
 
-def compare():
+def sector_minima(rays, degrees):
+    """Match C1 integer sector indexing even with unequal samples per bin."""
+    bins = np.full(72, np.inf)
+    np.minimum.at(bins, (degrees//5).astype(int), rays)
+    return bins
+
+
+def compare(ray_count=360):
     """Paired known-motion tests using identical simulated rays for both paths."""
     from ..rooms_v2 import ROOMS, Sensor
     from .experiments import EXTRA_ROOMS, NEW_ROOMS
     rooms = [*ROOMS.values(), *NEW_ROOMS.values(), *EXTRA_ROOMS.values()]
     offsets = ((.04, -.03, 2.), (-.025, .02, -3.), (.03, 0., 0.), (0., 0., 4.))
     result = {}
-    for n in (72, 360):
+    degrees = (np.arange(ray_count)+.5)*360/ray_count
+    bearings = np.radians(7.5-degrees)
+    for n in (72, ray_count):
         position, heading, outcomes = [], [], Counter()
         for room in rooms:
             x, y, yaw = room.start
@@ -147,9 +156,9 @@ def compare():
             for seed in (37, 97):
                 sensor = Sensor(room, seed, .005)
                 def sample(pose):
-                    rays = sensor.rays(pose)
-                    return cloud(rays.reshape(n, -1).min(1), (np.arange(n)+.5)*360/n,
-                                 (7.5, .08, 0.))
+                    rays = sensor.rays(pose, bearings)
+                    data = sector_minima(rays, degrees) if n == 72 else rays
+                    return cloud(data, (np.arange(n)+.5)*360/n, (7.5, .08, 0.))
                 ref = sample(room.start)
                 for dx, dy, deg in offsets:
                     target = (x+c*dx-s*dy, y+s*dx+c*dy, yaw+math.radians(deg))
@@ -169,8 +178,10 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--replay', type=Path)
     source.add_argument('--synthetic', action='store_true')
+    source.add_argument('--synthetic-500', action='store_true',
+                        help='Ideal 0.72 degree spacing versus the same rays in 72 bins')
     args = parser.parse_args()
-    result = compare() if args.synthetic else study(*read(args.replay))
+    result = study(*read(args.replay)) if args.replay else compare(500 if args.synthetic_500 else 360)
     print(json.dumps(result, indent=2, allow_nan=False))
     return 2 if result.get('stream_fault') else 0
 

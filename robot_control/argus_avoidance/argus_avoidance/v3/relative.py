@@ -56,7 +56,44 @@ def _segments(ref):
     return mid, tangent, normal, .5*length[keep]
 
 
-def _nearest(point, segments):
+def _dense_nearest(point, segments, limit):
+    """Only search bearings capable of reaching the inlier radius.
+
+    A segment within limit of a query must have its midpoint within
+    limit + half its length. Include the whole circle near the origin.
+    Distances outside the gate need not be exact.
+    """
+    mid, tangent, normal, half = segments
+    radius = limit + half.max() + 1e-10
+    angle = np.arctan2(mid[:, 1], mid[:, 0])
+    order = angle.argsort()
+    angles = angle[order]
+    angles = np.concatenate((angles-math.tau, angles, angles+math.tau))
+    bearing = np.arctan2(point[:, 1], point[:, 0])
+    distance = np.linalg.norm(point, axis=1)
+    width = np.arcsin(radius / np.maximum(distance, radius))
+    width[distance <= radius] = math.pi
+    lo = np.searchsorted(angles, bearing-width)
+    hi = np.searchsorted(angles, bearing+width, side='right')
+    # Ragged candidate lists. A dummy candidate for empty intervals is
+    # harmless because its exact distance must exceed the inlier gate.
+    sizes = np.maximum(1, hi-lo)
+    starts = np.cumsum(sizes)-sizes
+    i = np.repeat(np.arange(len(point)), sizes)
+    j = order[(lo[i]+np.arange(len(i))-starts[i]) % len(order)]
+    delta = point[i]-mid[j]
+    line = np.einsum('ij,ij->i', delta, normal[j])
+    extra = np.maximum(0., abs(np.einsum('ij,ij->i', delta, tangent[j]))-half[j])
+    squared = line**2 + extra**2
+    best = np.minimum.reduceat(squared, starts)
+    # Use original segment order to reproduce exhaustive tie breaking.
+    index = np.minimum.reduceat(np.where(squared == best[i], j, len(order)), starts)
+    return normal[index], np.einsum('ij,ij->i', point-mid[index], normal[index]), best
+
+
+def _nearest(point, segments, limit):
+    if len(point) >= 180:
+        return _dense_nearest(point, segments, limit)
     mid, tangent, normal, half = segments
     delta = point[:, None, :]-mid
     line = np.einsum('ijk,jk->ij', delta, normal)
@@ -74,8 +111,9 @@ def _solve(segments, src):
         rotated = src @ np.array([[c, s], [-s, c]])
         point = rotated + pose[:2]
         # Closest finite segment. A segment cannot explain hits far beyond its end.
-        normal, residual, dist2 = _nearest(point, segments)
-        inliers = dist2 < (.11 if iteration < 3 else .045)**2
+        limit = .11 if iteration < 3 else .045
+        normal, residual, dist2 = _nearest(point, segments, limit)
+        inliers = dist2 < limit**2
         count = int(inliers.sum())
         if count < max(18, .55*len(src)):
             return Match('low_overlap', support=count)
@@ -118,7 +156,7 @@ def align(reference, current):
         for angle in (math.pi, math.pi/2, math.tau/3):
             c, s = math.cos(angle), math.sin(angle)
             rotated = points @ np.array([[c, s], [-s, c]])
-            _, _, dist2 = _nearest(rotated, edges)
+            _, _, dist2 = _nearest(rotated, edges, .035)
             if np.mean(dist2 < .035**2) > .85:
                 return Match('rotational_alias')
     a = _solve(ref_edges, current)
