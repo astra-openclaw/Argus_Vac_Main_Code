@@ -96,6 +96,22 @@ All 72 recorded minima per turn were reproduced from the individual returns, inc
 
 ## Limits and next decision
 
+### First live V3.2 stationary preview
+
+With the drive supply off and the existing bridge online, run from a separate preview package on the Pi.
+
+```sh
+../v3-test/.venv/bin/python -B -m argus_avoidance.v3.live32 --profile ../avoidance/.state/roam.json --samples 100
+```
+
+The program checks the stopped controller and uses 72 sectors. Each result needs a match to both the first sweep and the preceding sweep. It discards pending results if controller ownership changes. Two early trials exceeded the 300 ms freshness limit. The revised sampler allows 50 ms for a newer observation when a valid input is already over 150 ms old. The final age limit remains 300 ms.
+
+The Pi matched 37/39 comparisons in the first complete run and 97/99 in the longer trial. Two reverse fits in the longer run failed to converge. Peak accepted variation was 1.86 mm and 0.13°, and maximum result age was 244 ms. Both runs ended INCONCLUSIVE. Exit 2 indicates a fault or incomplete matching. Exit 0 is a stationary preview only. The command exits after the sample count. It has no motion output and makes no changes to startup services.
+
+### After spin-up
+
+During a separate approved pause the original reader observed the first complete sweep after 2.242 seconds. Recording began five seconds later. The bridge was restored with the same controller identity, stopped wheels and six fresh sweeps. All 20 revolutions had 72 populated sectors and 424–439 valid individual returns. The widest gap was 5.594–6.438° centered 25.67–26.30° left of forward. All 20 failed the detailed missing-arc check. A stationary object could account for the gap. To distinguish a room feature from a fixed obstruction on the robot, compare another orientation before attributing the gap to either.
+
 All 432 offline Python tests passed, along with browser, ESP32 host and Mega host checks. In-memory Pi replay reproduced the workstation match counts for previews A and B, averaging 11.39 and 10.66 ms per sweep respectively for the 72-sector analysis. These are short offline averages, not worst-case real-time guarantees.
 
 The experimental matcher fits points to nearby surface segments with robust weights in both directions. It rejects poor overlap, weakly constrained geometry, some rotational repetitions, large residuals, inconsistent inverse fits and motion outside a 10 cm / 6° search window. No poses are integrated. Tests cover repeated objects with shifted sampling, circular geometry, sparse arcs and unrelated scenes. Other symmetries and moving objects can still give convincing false fits.
