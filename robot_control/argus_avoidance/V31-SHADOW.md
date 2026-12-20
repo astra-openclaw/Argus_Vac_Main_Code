@@ -4,6 +4,12 @@
 
 ## Current status
 
+### 20 December follow-up after repositioning
+
+With drive power off, 40 of 40 sweeps were complete. The previous near-rear dropout did not recur. Minimum modeled forward and pivot reserves were +17.2 cm and +7.0 cm. No sweep produced an initial wall fit. In a separate set of 20 complete sweeps the best heading scores ranged from 2.722 to 2.885, below the required 5. A synthetic doorway sample scored 48.938 and supported both axes. The score measures consistency of adjacent projected ranges, not localization accuracy. The cause of weak wall support in the room remains open.
+
+The floor check now retains guard and camera issues when a scan fails and reports the reason from the same registration attempt. It exits at the first rejected scan. It distinguishes insufficient straight spans, missing wall-normal axes and ambiguous or absent position corrections. No matching threshold or motion decision changed. The in-memory Pi check stopped on tick one with insufficient wall support, expired calibration and unavailable guard. The controller remained stopped with zero wheel commands. The installed software and isolated files were unchanged. All 422 offline Python tests passed.
+
 ### Stationary floor check
 
 With motor power off, run this from the isolated package directory on the Pi.

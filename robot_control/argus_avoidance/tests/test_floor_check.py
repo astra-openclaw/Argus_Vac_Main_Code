@@ -62,6 +62,31 @@ class FloorTests(unittest.TestCase):
         self.assertTrue(any('latched' in item for item in row['issues']))
         self.assertEqual(row['result'], 'BLOCKED')
 
+    def test_registration_failure_preserves_other_issues_and_stops(self):
+        self.state.update(guard='unavailable')
+        self.camera.update(state='fault', reason='Floor calibration expired')
+        for fit, detail in ((None, 'Insufficient straight wall support'),
+                            ((0., ([(1., 4)], [])), 'Missing wall-normal axis: Y')):
+            with self.subTest(detail=detail), patch(
+                    'argus_avoidance.v3.registration.walls', return_value=fit) as match:
+                self.index = 0
+                row = self.sample()
+                match.assert_called_once()
+                self.assertEqual(self.index, 1)
+                self.assertEqual(row['result'], 'BLOCKED')
+                self.assertFalse(row['drive_enabled'])
+                self.assertEqual(set(row['issues']), {
+                    'Scan check failed: registration', detail, 'Floor calibration expired',
+                    'ESP32 guard unavailable, blocked or latched'})
+
+    def test_lost_anchor_is_distinct_from_missing_axis(self):
+        with patch('argus_avoidance.v3.registration.correction', return_value=None):
+            row = self.sample()
+        self.assertEqual(row['ticks'], 2)
+        self.assertEqual(row['result'], 'BLOCKED')
+        self.assertEqual(set(row['issues']), {'Scan check failed: registration',
+                                             'No unambiguous position correction'})
+
     def test_clear_fixture_is_never_drive_permission(self):
         probe = dict(start_free=1, possible_cells=12, strips=3, candidates=1)
         with patch('argus_avoidance.v3.floor_check.inspect_floor', return_value=probe):

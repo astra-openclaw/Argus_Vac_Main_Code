@@ -77,21 +77,27 @@ class WallMap(LocalMap):
         super().__init__(footprint)
         self.anchors = ([], [])
         self.ambiguous = False
+        self.registration_issue = None
 
     def register(self, scan, points):
         initial = self.distance is None
         fit = walls(scan, None if initial else self.yaw)
         self.ambiguous = True
         self.confidence = 0.
+        self.registration_issue = None
         if fit is None:
+            self.registration_issue = 'Insufficient straight wall support'
             return
         yaw, lines = fit
         if not all(lines):
+            missing = ', '.join(axis for axis, group in zip('XY', lines) if not group)
+            self.registration_issue = 'Missing wall-normal axis: ' + missing
             return
         if not initial:
             shifts = [correction(bank, obs, p) for bank, obs, p in
                       zip(self.anchors, lines, (self.x, self.y))]
             if None in shifts:
+                self.registration_issue = 'No unambiguous position correction'
                 return
             self.x += shifts[0]
             self.y += shifts[1]

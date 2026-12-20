@@ -62,7 +62,12 @@ def check(profile, reader, fetch=read_observation, clock=time.monotonic,
         row = session.tick(now, sweep)
         ticks += 1
         if not row['accepted'] or row['state'] == 'FAULT_STOP':
-            raise ValueError('Scan check failed: '+str(row['fault'] or row['reason']))
+            reason = row['fault'] or row['reason']
+            issues.add('Scan check failed: ' + str(reason))
+            if reason == 'registration' and session.pilot.grid.registration_issue:
+                issues.add(session.pilot.grid.registration_issue)
+            return dict(result='BLOCKED', drive_enabled=False, ticks=ticks,
+                        issues=sorted(issues))
         worst_age = max(worst_age, now-sweep.started)
         if not row['bounds_m'] or row['pivot_gap_m'] is None:
             raise ValueError('Clearance evidence unavailable')
