@@ -44,7 +44,16 @@ class LiveTests(unittest.TestCase):
             report = self.sample()
         self.assertEqual(report['result'], 'INCONCLUSIVE')
         self.assertEqual(report['comparisons'], {'matched': 1, 'reference_low_overlap': 1})
+        self.assertEqual(report['endpoint_map']['accepted'], 2)
         self.assertFalse(report['drive_enabled'])
+
+    def test_disagreement_does_not_add_evidence(self):
+        good = Match('matched', (0., 0., 0.))
+        with patch('argus_avoidance.v3.live32.align',
+                   side_effect=[good, Match('matched', (.04, 0., 0.)), good]):
+            report = self.sample()
+        self.assertEqual(report['comparisons']['pose_disagreement'], 1)
+        self.assertEqual(report['endpoint_map']['accepted'], 2)
 
     def test_compute_delay_invalidates_fresh_input(self):
         def slow(*args):

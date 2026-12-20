@@ -96,6 +96,20 @@ All 72 recorded minima per turn were reproduced from the individual returns, inc
 
 ## Limits and next decision
 
+### Rolling endpoint map
+
+Run from the isolated preview with drive power off. Use a new private output filename for each run.
+
+```sh
+../v3-test/.venv/bin/python -B -m argus_avoidance.v3.live32 --profile ../avoidance/.state/roam.json --samples 100 --map endpoints.json
+```
+
+The map retains two seconds of observed endpoints in 5 cm cells in the initial axle frame. Each sweep contributes at most one vote per cell. The first sweep establishes the origin. Later poses must agree with the composition through the last accepted sweep within 12 mm and 0.75°. Rejections age the evidence without adding hits or advancing the reference. A missing or invalid live sweep still stops the preview. A historical hit cannot prove a current obstacle or authorize free space. Sector minima placed at sector centers can shift across cell boundaries. Cell counts are not counts of distinct objects.
+
+The stationary Pi runs matched 39/39 and 95/99 comparisons. The longer run ended INCONCLUSIVE after four reverse fits failed. Its last ten accepted sweeps represented 92 cells, including 84 observed at least twice. Of those, 16 were absent from the last sweep. Peak result age was 265 ms. Both private map exports were verified and the controller reported stopped.
+
+In a separate exploratory replay of the 20 warm revolutions, 72-sector alignment accepted 19 sweeps. Projecting their individual measured endpoints using those poses still left a gap between 23.25° and 28.46° left of forward. This analysis did not produce a dense pose. The earlier 50 mm manual displacement produced 17/20 usable pairs in separate two-view comparisons. The two-second window has not been tested under powered movement. The reference remains local to the first scan and does not support long routes.
+
 ### First live V3.2 stationary preview
 
 With the drive supply off and the existing bridge online, run from a separate preview package on the Pi.
