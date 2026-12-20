@@ -82,7 +82,8 @@ class Sensor:
         self.boxes = np.asarray(bounds, dtype=float).T[:, :, None]
         self.posts = np.asarray(room.posts, dtype=float).reshape(-1, 3).T[:, :, None]
 
-    def sweep(self, pose, tick: int, now: float) -> Sweep:
+    def rays(self, pose):
+        """Synthetic one-degree samples before the legacy minimum reduction."""
         x, y, yaw = pose
         x += .08 * math.cos(yaw)
         y += .08 * math.sin(yaw)
@@ -112,6 +113,10 @@ class Sensor:
             ranges += self.rng.normal(0., self.noise_m, 360)
         # Like C1Reader, ignore invalid nodes and leave empty bins unknown.
         ranges[(ranges < .05) | (ranges > 12.)] = np.inf
+        return ranges
+
+    def sweep(self, pose, tick: int, now: float) -> Sweep:
+        ranges = self.rays(pose)
         bins = ranges.reshape(72, 5).min(axis=1)
         bins[np.isinf(bins)] = np.nan
         return Sweep(tick, now - .10, now, tuple(bins.tolist()), 360)

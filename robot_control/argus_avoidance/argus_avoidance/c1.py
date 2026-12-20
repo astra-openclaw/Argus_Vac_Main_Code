@@ -41,8 +41,15 @@ class Sweep:
                     0.05, 12.0, self.started, x, y, math.radians(front_deg))
 
 
+@dataclass(frozen=True)
+class Revolution:
+    """Optional local study data. Never replace safety bins with these points."""
+    sweep: Sweep
+    returns: tuple  # valid (clockwise degrees, metres, quality) in wire order
+
+
 class C1Reader:
-    def __init__(self, port, serial_factory=None, clock=time.monotonic):
+    def __init__(self, port, serial_factory=None, clock=time.monotonic, *, keep_returns=False):
         if serial_factory is None:
             from serial import Serial
             serial_factory = Serial
@@ -52,6 +59,8 @@ class C1Reader:
         self.port.dtr = self.port.rts = False
         self.port.port = port
         self.latest = None
+        self.keep_returns = keep_returns
+        self.detail = None
         self.error = None
         self.ended = threading.Event()
         self.thread = None
@@ -115,6 +124,7 @@ class C1Reader:
     def _read(self):
         buffer = bytearray()
         bins, started, count, sequence = None, None, 0, 0
+        points = None
         try:
             due = self.clock() + FIRST_SWEEP_TIMEOUT
             while not self.ended.is_set():
@@ -143,12 +153,18 @@ class C1Reader:
                         if bins is not None and count >= 100:
                             sequence += 1
                             due = now + REVOLUTION_TIMEOUT
-                            self.latest = Sweep(sequence, started, now, tuple(bins), count)
+                            sweep = Sweep(sequence, started, now, tuple(bins), count)
+                            if points is not None:
+                                self.detail = Revolution(sweep, tuple(points))
+                            self.latest = sweep
                         bins, started, count = [math.nan] * 72, now, 0
+                        points = [] if self.keep_returns else None
                     if bins is None:
                         continue
                     count += 1
                     if quality and 0.05 <= distance <= 12.0:
+                        if points is not None:
+                            points.append((angle, distance, quality))
                         index = int(angle // 5)
                         if math.isnan(bins[index]) or distance < bins[index]:
                             bins[index] = distance
@@ -157,10 +173,12 @@ class C1Reader:
             self.error = str(error)
         finally:
             self.latest = None
+            self.detail = None
 
     def close(self):
         self.ended.set()
         self.latest = None
+        self.detail = None
         if self.thread:
             self.thread.join(timeout=0.5)
         try:

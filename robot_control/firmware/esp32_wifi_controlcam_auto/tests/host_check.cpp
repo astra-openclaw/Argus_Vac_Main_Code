@@ -415,5 +415,30 @@ int main() {
   assert(server.dispatch("/stop",HTTP_POST)==200);
   assert(control.mode==DriveMode::Stopped && control.left==0 && control.right==0);
   assert(drive("/auto/drive",automatic,"2","18","18")==409);
+  // Delayed Pi traffic after a link gap must not revive the stopped session.
+  testNow += 1200;
+  gpioControl.reset();
+  assert(jsonValue(gpio("1,drive,"+automatic+",3,18,18"),"status")=="409");
+  assert(control.mode==DriveMode::Stopped && control.left==0 && control.right==0);
+  std::string fresh=arm("/auto/arm");
+  assert(fresh!=automatic);
+  assert(jsonValue(gpio("2,drive,"+automatic+",4,18,18"),"status")=="409");
+  assert(control.left==0 && control.right==0);
+  assert(server.dispatch("/stop",HTTP_POST)==200);
   std::cout << "PASS lidar roaming: separate phone mode, zero-output start, pivot and Stop invalidation\n";
+
+  reset();
+  guardToken=jsonValue(gpio("1,garm,"+epoch()),"guard_token");
+  assert(jsonValue(gpio("2,gupdate,"+guardToken+",1,0"),"status")=="200");
+  manual=arm("/assist/arm");
+  assert(drive("/drive",manual,"1","20","20")==204);
+  testNow+=1000;
+  updateMotors();
+  assert(server.dispatch("/stop",HTTP_POST)==200);
+  assert(drive("/drive",manual,"2","20","20")==409);
+  assert(server.dispatch("/assist/arm",HTTP_POST,{{"epoch",epoch()}})==409);
+  assert(jsonValue(gpio("3,gupdate,"+guardToken+",2,0"),"status")=="200");
+  assert(drive("/drive",manual,"3","20","20")==409);
+  assert(control.mode==DriveMode::Stopped && control.left==0 && control.right==0);
+  std::cout << "PASS delayed drive after Stop, link reset and guard refresh\n";
 }

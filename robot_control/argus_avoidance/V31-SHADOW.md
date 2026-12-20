@@ -4,6 +4,8 @@
 
 ## Current status
 
+See the [V3.2 LiDAR study](V32-LIDAR.md) for the follow-up stationary recordings, relative matcher and paired resolution test. The active controller remains unchanged.
+
 ### 20 December follow-up after repositioning
 
 With drive power off, 40 of 40 sweeps were complete. The previous near-rear dropout did not recur. Minimum modeled forward and pivot reserves were +17.2 cm and +7.0 cm. No sweep produced an initial wall fit. In a separate set of 20 complete sweeps the best heading scores ranged from 2.722 to 2.885, below the required 5. A synthetic doorway sample scored 48.938 and supported both axes. The score measures consistency of adjacent projected ranges, not localization accuracy. The cause of weak wall support in the room remains open.

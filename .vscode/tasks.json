@@ -2,6 +2,22 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Argus offline - Replay local LiDAR study",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": ["-B", "-m", "argus_avoidance.v3.scan_study", "--replay", "${input:scanFile}"],
+      "options": { "cwd": "${workspaceFolder}/robot_control/argus_avoidance" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Argus offline - Compare 72 and 360 rays",
+      "type": "process",
+      "command": "${command:python.interpreterPath}",
+      "args": ["-B", "-m", "argus_avoidance.v3.scan_study", "--synthetic"],
+      "options": { "cwd": "${workspaceFolder}/robot_control/argus_avoidance" },
+      "problemMatcher": []
+    },
+    {
       "label": "Argus offline - Compare V3 and V3.1",
       "type": "process",
       "command": "${command:python.interpreterPath}",
@@ -98,6 +114,12 @@
     }
   ],
   "inputs": [
+    {
+      "id": "scanFile",
+      "type": "promptString",
+      "description": "Private stationary capture or shadow JSONL",
+      "default": ".state/v32/furnished.json"
+    },
     {
       "id": "runFolder",
       "type": "promptString",

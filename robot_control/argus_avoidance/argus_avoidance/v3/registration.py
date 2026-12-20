@@ -6,7 +6,7 @@ import numpy as np
 from .mapping import LocalMap
 
 
-def walls(scan, prior=None):
+def walls(scan, prior=None, *, diagnostics=None):
     """Find a common wall orientation and runs of consistent normal distances.
 
     The simulated minimum of five rays is generally off the bin centre. Use
@@ -34,6 +34,10 @@ def walls(scan, prior=None):
     valid = (step < .025) & (np.roll(step, 1, axis=2) < .025)
     support = valid & np.roll(valid, 1, axis=2) & (span < .025)
     scores = (support * (1. - (span/.025)**2)).sum(axis=(0, 2))
+    if diagnostics is not None:
+        best = int(scores.argmax())
+        diagnostics.update(score=float(scores[best]),
+                           spans=support[:, best].sum(axis=1).tolist())
     if scores.max() < 5:
         return None
     i = int(scores.argmax())
