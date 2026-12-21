@@ -17,6 +17,8 @@ from .coverage_v21 import CoverageTrail
 from .loops_v22 import AttemptHistory, LoopTrail, approach_reserve
 from .oscillation_v2 import HeadingHistory
 from .v3.pilot import Pilot
+from .v3.mapping import Footprint
+from .v3.registration import WallMap
 from .v3.tracking import Tracker
 
 BODY = Envelope(.22, .18, .19, .04, .32)
@@ -25,6 +27,22 @@ SUBSTEPS = 5
 # Current decision interval + queued request + braking + 3 cm model allowance.
 PIVOT_TRAVEL = .16*(2*DT) + .16**2/(2*.6) + .03
 END = {'INCOMPLETE', 'TIMEOUT', 'FAULT_STOP', 'CANCELLED', 'COMPLETE'}
+
+
+class RegisteredPilot(Pilot):
+    """V3 heading and route selection with the V3.1 wall estimator."""
+    def __init__(self, width):
+        super().__init__(width)
+        self.grid = WallMap(Footprint(width))
+
+    def diagnostics(self):
+        return dict(super().diagnostics(), ambiguous=self.grid.ambiguous,
+                    registration_issue=self.grid.registration_issue)
+
+
+class RankingTracker(Tracker):
+    """Ablate only the additional V3.1 heading preferences."""
+    preference = Pilot.preference
 
 
 def approach(value, target, limit):
@@ -43,8 +61,9 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
 
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
-    tracking = policy == 'v31'
-    v3 = policy in ('v3', 'v31')
+    tracking = policy in ('v31', 'v34rank')
+    registered = tracking or policy == 'v34'
+    v3 = registered or policy == 'v3'
     loops = policy == 'loops' or v3
     if not v3 and width_cm != 16:
         raise ValueError('Configurable planner width requires v3')
@@ -54,13 +73,15 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                          pivot_travel=PIVOT_TRAVEL if policy == 'predictive' or recovery else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops', 'v3', 'v31'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops', 'v3', 'v31', 'v34', 'v34rank'):
         raise ValueError('Unknown policy')
     if delay_aware and not recovery:
         raise ValueError('Delay candidate requires recovery policy')
     budget = DelayBudget() if delay_aware else None
     if loops:
-        trail = (Tracker(width_cm) if tracking else Pilot(width_cm)) if v3 else LoopTrail()
+        pilots = {'v3': Pilot, 'v31': Tracker, 'v34': RegisteredPilot,
+                  'v34rank': RankingTracker}
+        trail = pilots[policy](width_cm) if v3 else LoopTrail()
         history = AttemptHistory()
     else:
         trail = CoverageTrail() if policy == 'coverage' else Trail()
@@ -116,7 +137,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                          left_deg=max(.1, remaining) if turning == 'left' else left,
                          right_deg=max(.1, remaining) if turning == 'right' else right,
                          preferred=preferred, pause=pause)
-        if tracking and state == 'STOPPED' and tick == 0:
+        if registered and state == 'STOPPED' and tick == 0:
             # A rejected initial registration cannot generate another start edge.
             state = 'CANCELLED' if cancel_at is not None and now >= cancel_at else 'FAULT_STOP'
         command = nav.navigator.direction
@@ -142,6 +163,8 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                           reason=nav.observation.reason, clearance=gap, pivot_gap=nav.reserve))
         if v3:
             trace[-1].update(trail.diagnostics())
+            trace[-1].update(preferred=preferred, left_deg=left, right_deg=right,
+                             pause=bool(pause), registration_fresh=trail.fresh)
         if gap <= 0:
             state = 'CONTACT'
             break
@@ -182,7 +205,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         progress = measured > .01
     else:
         raise RuntimeError('No terminal state')
-    result = dict(delay_aware=delay_aware, stress=stress, policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle,
+    result = dict(delay_aware=delay_aware, stress=stress, policy=policy, room=room.name, seed=seed, noise_m=noise, angle_deg=angle, duration_s=seconds,
                   outcome=state, elapsed=trace[-1]['t'], distance_m=round(distance,3),
                   transitions=dict(transitions), **score.report())
     if v3:
@@ -200,7 +223,7 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops','v3','v31'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops','v3','v31','v34','v34rank'), default='baseline')
     p.add_argument('--delay-aware', action='store_true')
     p.add_argument('--width-cm', type=int, default=16)
     a = p.parse_args()

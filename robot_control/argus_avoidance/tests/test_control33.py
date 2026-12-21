@@ -81,9 +81,10 @@ class TestStreams(unittest.TestCase):
         with self.assertRaises(OSError):
             points_packet(detail, 7.5, 1.4)
 
+    @patch("argus_avoidance.v33.sensors.raw_clock", return_value=1.01)
     @patch("argus_avoidance.v33.sensors.check_snapshot_headers", return_value=1.)
     @patch("argus_avoidance.v33.sensors.urllib.request.urlopen")
-    def test_truncated_camera_then_recovery(self, get, validate):
+    def test_truncated_camera_then_recovery(self, get, validate, clock):
         sensors = Sensors({})
         frame = b"\xff\xd8test\xff\xd9"
         response = MagicMock()
@@ -92,6 +93,8 @@ class TestStreams(unittest.TestCase):
         sensors.done = MagicMock()
         sensors.done.is_set.side_effect = [False, False, True]
         sensors.camera_loop()
+        clock.assert_called_once_with()
+        validate.assert_called_once_with(response.__enter__.return_value.headers, 1.01, None)
         self.assertEqual(sensors.frame, (1., frame))
 
     def test_replay_reports_first_gap_and_no_endpoint(self):

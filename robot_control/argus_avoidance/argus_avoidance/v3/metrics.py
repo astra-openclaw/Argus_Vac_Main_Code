@@ -149,7 +149,7 @@ def main():
     with (args.folder/'widths.csv').open('x', newline='', encoding='utf8') as f:
         for i, path in enumerate(paths):
             data = json.loads(path.read_text(encoding='utf8'))
-            if data['result']['policy'] in ('v3', 'v31'):
+            if data['result']['policy'] in ('v3', 'v31', 'v34', 'v34rank'):
                 drift.append(localization(data))
             rows = list(measurements(data))
             if i == 0:

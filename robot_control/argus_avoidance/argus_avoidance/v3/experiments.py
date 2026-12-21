@@ -48,7 +48,7 @@ def simulate(job):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=('demo', 'new-rooms', 'extra', 'hour'))
-    parser.add_argument('--policies', nargs='+', choices=('loops', 'v3', 'v31'),
+    parser.add_argument('--policies', nargs='+', choices=('loops', 'v3', 'v31', 'v34', 'v34rank'),
                         default=['loops', 'v3'])
     parser.add_argument('folder', type=Path)
     parser.add_argument('--workers', type=int, default=2)

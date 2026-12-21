@@ -46,11 +46,13 @@ class Tracker(Pilot):
         self.reassess = False
         self.resume_at = 0.
         self.reasons = Counter()
+        self.discard_reasons = Counter()
 
-    def discard(self, now):
+    def discard(self, now, reason='unspecified'):
         if self.path.cells:
             self.cooldown[self.path.cells[-1]] = now + 45.
             self.abandoned += 1
+            self.discard_reasons[reason] += 1
         self.path = Route('explore', ())
         self.chosen = None
 
@@ -70,14 +72,14 @@ class Tracker(Pilot):
             return
         nearest = min(range(min(10, len(cells))), key=lambda i: math.dist(here, cells[i]))
         if math.dist(here, cells[nearest]) > 6:
-            self.discard(now)
+            self.discard(now, 'deviation')
             return
         self.path = Route(self.path.mode, cells[nearest:])
         remaining = len(cells)-nearest + math.dist(here, cells[nearest])
         if remaining < self.best - 1:
             self.best, self.last_progress = remaining, now
         elif now-self.last_progress > 9.:
-            self.discard(now)
+            self.discard(now, 'stalled')
 
     def suggest(self, now, sweep, pose, body, angles, pivot_travel, history):
         self.reassess = False
@@ -87,10 +89,10 @@ class Tracker(Pilot):
             # Resume free exploration only after a fresh stationary assessment.
             self.reassess = True
             self.resume_at = now + 3.
-            self.discard(now)
+            self.discard(now, 'forward_veto')
             return None, 1., 1.
         if choice[0] is None:
-            self.discard(now)
+            self.discard(now, 'no_clear_exit')
         return choice
 
     def brake(self, reserve):
@@ -120,7 +122,7 @@ class Tracker(Pilot):
         if self.path.cells:
             if all(free[y, x] for x, y in self.path.cells):
                 return self.path
-            self.discard(now)
+            self.discard(now, 'invalid_route')
         self.cooldown = {p: t for p, t in self.cooldown.items() if t > now}
         fresh = g.covered == 0
         for x, y in [start, *self.cooldown]:
@@ -185,4 +187,7 @@ class Tracker(Pilot):
         route = self.path if self.fresh else Route('hold', ())
         return dict(super().diagnostics(), mode=route.mode, route=route.cells,
                     ambiguous=self.grid.ambiguous,
-                    arrivals=self.arrivals, abandoned=self.abandoned)
+                    registration_issue=self.grid.registration_issue,
+                    arrivals=self.arrivals, abandoned=self.abandoned,
+                    discard_reasons=dict(self.discard_reasons),
+                    planner_reasons=dict(self.reasons))

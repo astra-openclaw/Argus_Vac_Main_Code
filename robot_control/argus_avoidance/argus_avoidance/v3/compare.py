@@ -12,14 +12,20 @@ def identity(data):
     return tuple(result[k] for k in ('room', 'seed', 'stress'))
 
 
-def validate(data, reference):
+def validate(data, reference, *, benchmark=True):
+    """Demos may share a wider planner, but scoring always uses the 16 cm strip."""
     result = data['result']
+    baseline = reference['result']
+    width = result.get('planner_width_cm', 16)
     if (data['room'] != reference['room'] or data['envelope'] != reference['envelope']
             or data['trace'][0]['ranges'] != reference['trace'][0]['ranges']
-            or result.get('planner_width_cm', 16) != 16
-            or not result['delay_aware'] or any(
-                result[key] != reference['result'][key]
-                for key in ('seed', 'stress', 'noise_m', 'angle_deg', 'reachable_cells'))):
+            or width != baseline.get('planner_width_cm', 16)
+            or width not in (16, 38, 44) or (benchmark and width != 16)
+            or result.get('duration_s') != baseline.get('duration_s')
+            or result['delay_aware'] != baseline['delay_aware']
+            or (benchmark and not result['delay_aware']) or any(
+                result[key] != baseline[key]
+                for key in ('room', 'seed', 'stress', 'noise_m', 'angle_deg', 'reachable_cells'))):
         raise ValueError(f'Unmatched benchmark {identity(data)}')
 
 
@@ -53,15 +59,26 @@ def tables(groups, expected):
                 'room', 'seed', 'stress', 'policy', 'outcome', 'elapsed', 'coverage_pct',
                 'repeat_pct', 'distance_m', 'min_clearance_m', 'reachable_cells')}
             row['contacts'] = int(any(q['clearance'] <= 0 for q in trace))
-            errors = localization(data) if policy != 'loops' else {}
+            row['duration_s'] = result.get('duration_s')
+            row['turns'] = result['transitions'].get('REORIENT', 0)
+            # A substep contact can end the trace between sensor samples.
+            # Keep its score and failure even when pose/strip replay is unavailable.
+            errors = localization(data) if policy != 'loops' and not row['contacts'] else {}
             for name in ('max_position_m', 'p95_position_m', 'max_yaw_deg', 'p95_yaw_deg'):
                 row[name] = errors.get(name)
+            tracker = next((q for q in reversed(trace) if 'abandoned' in q), {})
             for name in ('arrivals', 'abandoned'):
-                row[name] = trace[-1].get(name)
-            row['ambiguous_ticks'] = (sum(q['ambiguous'] for q in trace)
-                                      if policy == 'v31' else None)
+                row[name] = tracker.get(name)
+            row['ambiguous_ticks'] = (sum(q.get('ambiguous', False) for q in trace)
+                                      if 'ambiguous' in trace[0] else None)
+            reasons = tracker.get('discard_reasons')
+            if reasons is not None and sum(reasons.values()) != row['abandoned']:
+                raise ValueError(f'Inconsistent discard counts for {key}')
+            for reason in ('deviation', 'stalled', 'forward_veto', 'no_clear_exit', 'invalid_route'):
+                row[reason] = reasons.get(reason, 0) if reasons is not None else None
             trials.append(row)
-            widths.extend(measurements(data))
+            if not row['contacts'] and result['min_clearance_m'] > .03:
+                widths.extend(measurements(data))
             for minute, coverage in result.get('minutes', []):
                 minutes.append(dict(room=key[0], seed=key[1], stress=key[2], policy=policy,
                                     minute=minute, coverage_pct=coverage))
@@ -75,8 +92,10 @@ def main():
     parser.add_argument('--loops', type=Path)
     parser.add_argument('--v3', type=Path, required=True)
     parser.add_argument('--v31', type=Path, required=True)
+    parser.add_argument('--v34', type=Path)
+    parser.add_argument('--v34rank', type=Path)
     args = parser.parse_args()
-    groups = {p: getattr(args, p).glob('*.json') for p in ('loops', 'v3', 'v31')
+    groups = {p: getattr(args, p).glob('*.json') for p in ('loops', 'v3', 'v31', 'v34', 'v34rank')
               if getattr(args, p)}
     result = tables(groups, args.count)
     args.output.mkdir(parents=True, exist_ok=False)
