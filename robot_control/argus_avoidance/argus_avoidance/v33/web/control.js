@@ -159,7 +159,9 @@ async function drive(a){
   }catch{if(a===active)stop();}
 }
 async function stop(){
-  if(active)clearTimeout(active.timer);
+  if(active){clearTimeout(active.timer);const id=active.id;active=null;
+    if($("stick").hasPointerCapture?.(id))$("stick").releasePointerCapture(id);
+  }
   active=null;$("knob").style.transform="";
   $("message").textContent="Stopped";
   if(file||!token||pendingStop)return;
@@ -170,7 +172,9 @@ async function stop(){
 $("stick").onpointerdown=async e=>{
   const mode=$("mode").value;
   if(!connected||pendingStop||active||!e.isPrimary||!statusData.available.includes(mode))return;
-  $("stick").setPointerCapture(e.pointerId);
+  if(e.button>0)return;
+  if(e.cancelable)e.preventDefault();
+  try{$("stick").setPointerCapture(e.pointerId);}catch{return;}
   const a=active={id:e.pointerId,mode,seq:0};move(e);
   try{
     const reply=file?{}:await api("/"+mode+"/arm",{epoch:statusData.epoch},250);
@@ -178,7 +182,25 @@ $("stick").onpointerdown=async e=>{
     a.session=reply.session;drive(a);
   }catch{if(active===a)stop();}
 };
-$("stick").onpointermove=move;
+const stickTouch=$("stick");
+function interruptTouch(){if(active)stop();}
+stickTouch.onpointermove=e=>{
+  if(active?.id!==e.pointerId)return;
+  if(e.buttons===0)return interruptTouch();
+  if(e.cancelable)e.preventDefault();
+  move(e);
+};
+for(const name of ["contextmenu","selectstart","dragstart"]){
+  stickTouch.addEventListener(name,e=>{e.preventDefault();interruptTouch();});
+}
+stickTouch.addEventListener("touchmove",e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+for(const name of ["pointerup","pointercancel"]){
+  window.addEventListener(name,e=>{if(active?.id===e.pointerId)interruptTouch();},true);
+}
+window.addEventListener("touchend",e=>{if(!e.touches.length)interruptTouch();},true);
+for(const name of ["touchcancel","pagehide","orientationchange","resize"])
+  window.addEventListener(name,interruptTouch,true);
+window.addEventListener("pointerdown",e=>{if(active&&active.id!==e.pointerId)interruptTouch();},true);
 for(const event of ["pointerup","pointercancel","lostpointercapture"])
   $("stick").addEventListener(event,e=>{if(active?.id===e.pointerId)stop();});
 $("stop").onpointerdown=stop;$("stop").onclick=e=>{if(!e.detail)stop();};

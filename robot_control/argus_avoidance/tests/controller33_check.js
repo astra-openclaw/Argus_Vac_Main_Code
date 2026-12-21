@@ -15,7 +15,7 @@ for(const match of html.matchAll(/ id="([^"]+)"/g)){
     addEventListener(event,fn){this.events[event]=fn;}};
 }
 elements.mode.value="manual";
-const sandbox={location:{protocol:"file:"},window:{addEventListener:noop},
+const sandbox={location:{protocol:"file:"},window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
   document:{getElementById:id=>elements[id],querySelectorAll:()=>[],addEventListener:noop},
   performance:{now:()=>100},setInterval:noop,setTimeout:noop,clearTimeout:noop,devicePixelRatio:1};
 vm.createContext(sandbox);
@@ -32,6 +32,14 @@ for(const event of ["pointerup","pointercancel","lostpointercapture"]){
   stick.events[event]({pointerId:1});
   assert.equal(vm.runInContext("active",sandbox),null);
 }
+for(const event of ["pagehide","orientationchange","touchcancel","pointerup","touchend"]){
+  stick.onpointerdown({isPrimary:true,pointerId:1,clientX:50,clientY:0});
+  sandbox.window.events[event]({pointerId:1,touches:[]});
+  assert.equal(vm.runInContext("active",sandbox),null);
+}
+stick.onpointerdown({isPrimary:true,pointerId:1,clientX:50,clientY:0});
+stick.events.contextmenu({preventDefault:noop});
+assert.equal(vm.runInContext("active",sandbox),null);
 elements.stop.onpointerdown();
 assert.equal(elements.message.textContent,"Stopped");
 console.log("PASS V3.3 raw scan display, input mixing, pointer release, capture loss and Stop");
