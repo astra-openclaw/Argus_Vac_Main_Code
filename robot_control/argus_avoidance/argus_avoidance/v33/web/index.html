@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101010">
+<title>Argus Vac · Controller</title>
+<link rel="stylesheet" href="control.css">
+<script defer src="control.js"></script>
+</head>
+<body>
+<header>
+  <svg class="mark" viewBox="0 0 40 32" aria-hidden="true"><path d="M1 30 16 2h8l15 28h-9L20 10 10 30Z"/><path d="m15 30 5-10 5 10Z" fill="#ff3535"/></svg>
+  <h1>ARGUS <span>VAC</span></h1>
+  <div id="link">Offline</div>
+  <button id="settings" aria-label="Settings and diagnostics"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/><path d="M8 3v6m8 0v6m-7 0v6" stroke-width="4"/></svg></button>
+</header>
+<main>
+  <section id="video">
+    <div class="label"><h2>Camera</h2><small id="videoInfo">No frame</small><button class="expand" aria-label="Expand camera">⛶</button></div>
+    <div class="surface"><canvas id="scene" aria-label="Simulated camera view"></canvas><img id="frame" hidden alt="Live camera"><span id="cameraNote" class="note">No frame</span></div>
+  </section>
+  <section id="scan">
+    <div class="label"><h2>LiDAR</h2><small id="scanInfo">Waiting</small><button class="expand" aria-label="Expand LiDAR">⛶</button></div>
+    <div class="surface"><canvas id="points" aria-label="Individual LiDAR returns, forward up"></canvas><span id="lidarNote" class="note">No scan</span>
+    <select id="range" aria-label="LiDAR radius"><option>1 m</option><option>2 m</option><option selected>3 m</option><option>6 m</option><option>12 m</option></select></div>
+  </section>
+</main>
+<footer>
+  <div id="stick" role="group" aria-label="Hold and drag to drive"><div id="knob"></div></div>
+  <div class="modes"><select id="mode" aria-label="Drive mode"><option value="manual">Manual</option><option value="assist">Assisted</option><option value="follow">Line follow</option><option value="roam">Roam</option></select>
+  <output id="message" aria-live="polite">Drive locked</output></div>
+  <button id="stop"><i></i>STOP</button>
+</footer>
+<dialog id="panel">
+<form method="dialog"><h2>Settings</h2><button aria-label="Close settings">×</button></form>
+<label for="profile">Video target</label><select id="profile"><option value="30">720p · 30 fps</option><option value="60">720p · 60 fps</option><option value="30">1080p · 30 fps</option><option value="30">480p · 30 fps</option></select>
+<p>Resolution depends on the camera source. Slow links reduce the refresh rate.</p>
+<h2>Diagnostics</h2><pre id="diag"></pre>
+<button id="unpair">Disconnect</button>
+</dialog>
+<dialog id="pair"><h2>Connect to Argus</h2>
+<form id="login"><label for="key">Pairing key from the Pi</label><input type="password" id="key" autocomplete="off" required><button>Connect</button></form>
+<p id="error"></p></dialog>
+</body></html>

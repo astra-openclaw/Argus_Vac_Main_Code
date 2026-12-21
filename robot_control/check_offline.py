@@ -34,6 +34,7 @@ def main():
     try:
         run([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"], PYTHON)
         run([node, str(ESP32 / "tests" / "browser_check.js")], ESP32)
+        run([node, str(PYTHON / "tests" / "controller33_check.js")], PYTHON)
         with tempfile.TemporaryDirectory(prefix="argus-check-") as folder:
             binary = Path(folder) / ("host_check.exe" if sys.platform == "win32" else "host_check")
             run([compiler, "-std=c++17", "-I", str(ESP32 / "tests" / "stubs"),
@@ -44,6 +45,9 @@ def main():
             run([str(binary)], MEGA)
             run([compiler, "-std=c++17", "-I", str(MEGA / "tests" / "stubs"),
                  str(MEGA / "tests" / "ramp_check.cpp"), "-o", str(binary)], MEGA)
+            run([str(binary)], MEGA)
+            run([compiler, "-std=c++17", str(MEGA / "ArgusMega33" / "tests" / "host_check.cpp"),
+                 "-o", str(binary)], MEGA)
             run([str(binary)], MEGA)
     except subprocess.CalledProcessError as error:
         print(f"Offline check failed with exit code {error.returncode}.", file=sys.stderr)

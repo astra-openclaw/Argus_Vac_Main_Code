@@ -1,0 +1,37 @@
+// Pure browser logic smoke checks. No serial or network access.
+"use strict";
+const assert=require("assert").strict;
+const fs=require("fs"),path=require("path"),vm=require("vm");
+const root=path.join(__dirname,"../argus_avoidance/v33/web");
+const html=fs.readFileSync(path.join(root,"index.html"),"utf8");
+const code=fs.readFileSync(path.join(root,"control.js"),"utf8");
+const elements={};
+const noop=()=>{};
+const context=new Proxy({}, {get:()=>noop});
+for(const match of html.matchAll(/ id="([^"]+)"/g)){
+  elements[match[1]]={style:{},value:"3 m",options:[],events:{},setAttribute:noop,
+    getBoundingClientRect:()=>({left:0,top:0,width:100,height:100}),
+    setPointerCapture:noop,getContext:()=>context,
+    addEventListener(event,fn){this.events[event]=fn;}};
+}
+elements.mode.value="manual";
+const sandbox={location:{protocol:"file:"},window:{addEventListener:noop},
+  document:{getElementById:id=>elements[id],querySelectorAll:()=>[],addEventListener:noop},
+  performance:{now:()=>100},setInterval:noop,setTimeout:noop,clearTimeout:noop,devicePixelRatio:1};
+vm.createContext(sandbox);
+vm.runInContext(code,sandbox);
+assert.equal(elements.link.textContent,"Simulation");
+assert.equal(elements.scanInfo.textContent,"464 returns");
+assert.equal(String(sandbox.wheelMix(0,1,false)),"35,35");
+assert.equal(String(sandbox.wheelMix(0,-1,true)),"0,0");
+assert.equal(String(sandbox.wheelMix(1,0,false)),"35,-35");
+const stick=elements.stick;
+for(const event of ["pointerup","pointercancel","lostpointercapture"]){
+  stick.onpointerdown({isPrimary:true,pointerId:1,clientX:50,clientY:0});
+  assert.equal(vm.runInContext("active.wheels.join()",sandbox),"35,35");
+  stick.events[event]({pointerId:1});
+  assert.equal(vm.runInContext("active",sandbox),null);
+}
+elements.stop.onpointerdown();
+assert.equal(elements.message.textContent,"Stopped");
+console.log("PASS V3.3 raw scan display, input mixing, pointer release, capture loss and Stop");

@@ -126,7 +126,7 @@ class C1Reader:
         bins, started, count, sequence = None, None, 0, 0
         points = None
         try:
-            due = self.clock() + FIRST_SWEEP_TIMEOUT
+            due = self.clock() + getattr(self, "first_sweep_timeout", FIRST_SWEEP_TIMEOUT)
             while not self.ended.is_set():
                 if self.port.in_waiting > 4096:
                     raise OSError("C1 serial backlog; acquisition is no longer fresh")
