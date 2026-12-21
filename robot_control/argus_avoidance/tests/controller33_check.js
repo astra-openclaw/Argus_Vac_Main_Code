@@ -43,3 +43,9 @@ assert.equal(vm.runInContext("active",sandbox),null);
 elements.stop.onpointerdown();
 assert.equal(elements.message.textContent,"Stopped");
 console.log("PASS V3.3 raw scan display, input mixing, pointer release, capture loss and Stop");
+
+vm.runInContext('update({simulation:false,mode:"stopped",available:[],navigation:{state:"PREVIEW"}})',sandbox);
+for(const id of ["stop","mode","stick"]) assert.equal(elements[id].hidden,true);
+sandbox.scan({source:"sectors",front:7.5,points:[[2.5,1.5,null],[7.5,1.4,null]]});
+assert.equal(elements.scanInfo.textContent,"2 sectors");
+console.log("PASS read-only preview hides motor controls and labels sector data");

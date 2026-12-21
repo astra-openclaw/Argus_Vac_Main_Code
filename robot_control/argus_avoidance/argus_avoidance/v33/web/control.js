@@ -36,7 +36,7 @@ function scan(data) {
   ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(r,0);ctx.moveTo(0,-r);ctx.lineTo(0,r);ctx.stroke();
   ctx.fillStyle="#ff3535";
   for(const [angle,distance,quality] of data.points){
-    if(!quality || distance>radius || distance<.05) continue;
+    if((!quality && data.source!=="sectors") || distance>radius || distance<.05) continue;
     const t=(angle-data.front)*Math.PI/180;
     ctx.fillRect(Math.sin(t)*distance*scale-1.3,-Math.cos(t)*distance*scale-1.3,2.6,2.6);
   }
@@ -44,7 +44,7 @@ function scan(data) {
   ctx.beginPath();ctx.arc(0,0,Math.max(6,.18*scale),0,Math.PI*2);ctx.stroke();
   ctx.fillStyle="#fff";ctx.beginPath();ctx.moveTo(0,-6);ctx.lineTo(-4,4);ctx.lineTo(4,4);ctx.fill();
   $("lidarNote").hidden=true;scanTime=performance.now();
-  $("scanInfo").textContent=data.points.length+" returns";
+  $("scanInfo").textContent=data.points.length+(data.source==="sectors"?" sectors":" returns");
 }
 function demoScan(){
   const points=[];
@@ -75,8 +75,13 @@ function demoCamera(){
 }
 function update(s){
   connected=true;statusData=s;simulated=s.simulation;
+  if(s.navigation.state==="PREVIEW"){
+    $("stick").hidden=$("stop").hidden=$("mode").hidden=true;
+    $("points").setAttribute("aria-label","Nearest measured range per sector, forward up");
+    $("message").textContent="Read-only · No motor controls";
+  }
   $("link").textContent=simulated?"Simulation":"Motor-off preview";
-  $("message").textContent=active?"Simulated drive":simulated?"Drive simulated":"Drive locked";
+  $("message").textContent=s.navigation.state==="PREVIEW"?"Read-only · No motor controls":active?"Simulated drive":simulated?"Drive simulated":"Drive locked";
   $("diag").textContent=["Mode   "+s.mode,"Nav    "+s.navigation.state,
     s.navigation.reason||s.reason,"Output disabled"].join("\n");
   for(const opt of $("mode").options) opt.disabled=!s.available.includes(opt.value);
@@ -93,7 +98,7 @@ async function poll(){
   if(file) return;
   if(!token||polling) return;
   polling=true;
-  try{update(await api("/state"));}catch{offline();}
+  try{const state=await api("/state");if(token)update(state);}catch{offline();}
   finally{polling=false;}
 }
 async function lidar(){
@@ -159,6 +164,7 @@ async function drive(a){
   }catch{if(a===active)stop();}
 }
 async function stop(){
+  if(statusData?.navigation.state==="PREVIEW")return;
   if(active){clearTimeout(active.timer);const id=active.id;active=null;
     if($("stick").hasPointerCapture?.(id))$("stick").releasePointerCapture(id);
   }
