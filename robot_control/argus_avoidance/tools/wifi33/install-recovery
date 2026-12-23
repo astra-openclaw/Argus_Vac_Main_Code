@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+command -v iw >/dev/null
+test -s /etc/argus-network/wifi-device
+bash -n argus-network
+backup=$(mktemp -d /var/backups/argus-network/recovery.XXXXXXXX)
+cp -a /usr/local/sbin/argus-network "$backup/"
+install -o root -g root -m 0755 argus-network /usr/local/sbin/argus-network
+install -o root -g root -m 0644 argus-network-recover.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable argus-network-direct.service
+systemctl enable --now argus-network-recover.timer
+systemctl start argus-network-direct.service
+systemctl is-active argus-network-hostapd.service argus-network-dnsmasq.service argus-network-recover.timer

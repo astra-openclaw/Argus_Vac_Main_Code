@@ -50,3 +50,17 @@ wifi=$(sudo cat /etc/argus-network/wifi-device); ip -4 addr show dev "$wifi"; ip
 ```
 
 The Direct oneshot unit can show inactive (dead) after successful completion. Confirm hostapd, DHCP and the manual service are active, that the address is 10.42.0.1/24 and the route is 10.42.0.0/24 dev <Wi-Fi interface> scope link src 10.42.0.1. Try a stationary development transition without confirmation and verify Direct reappears after the timer expires. Then test a confirmed transition, explicit return and a reboot. If any service fails, capture the failed unit status and error lines while keeping passwords private. The repository scripts have been authored without executing them against the Pi.
+
+## Cold boot
+
+For an existing installation with the updated scripts staged on the Pi, use
+`sudo bash ~/argus/manual33/tools/wifi33/install-recovery` once over Ethernet with the robot stopped.
+The Direct boot job requests AP mode. A timer checks from 25 seconds after boot
+and then 15 seconds after each check finishes. If the radio or DHCP is down
+twice three seconds apart, the recovery job stops the controller and restores
+Direct. It never arms the Mega. Development mode clears the runtime Direct marker,
+so recovery stays idle until return to Direct or reboot.
+
+Verify after a cold boot without Ethernet by joining Argus-Direct and opening
+https://10.42.0.1:8833/. A running hostapd process alone does not establish
+that the adapter is in AP mode.

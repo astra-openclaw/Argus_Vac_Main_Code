@@ -9,7 +9,7 @@ SOURCE=$(cd -- "$(dirname -- "$0")" && pwd)
 [[ $CLIENT_UUID =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] || { echo "Supply the saved client profile UUID." >&2; exit 2; }
 [[ $MANUAL_USER =~ ^[a-z_][a-z0-9_-]*$ && $MANUAL_USER != root ]] || { echo "Supply an unprivileged manual service user." >&2; exit 2; }
 id "$MANUAL_USER" >/dev/null
-for command in nmcli ip hostapd hostapd_cli dnsmasq visudo flock systemctl; do
+for command in nmcli ip iw hostapd hostapd_cli dnsmasq visudo flock systemctl; do
     command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 1; }
 done
 [[ $(nmcli -g connection.type connection show uuid "$CLIENT_UUID") == 802-11-wireless ]] || { echo "Trusted profile must be a Wi-Fi client." >&2; exit 1; }
@@ -67,7 +67,7 @@ printf "%s ALL=(root) NOPASSWD: /usr/local/sbin/argus-network development\n" "$M
 visudo -cf "$STAGE/argus-network"
 dnsmasq --test --conf-file="$STAGE/dnsmasq.conf"
 
-UNITS=(argus-network-direct.service argus-network-development.service argus-network-rollback.service argus-network-rollback.timer argus-network-hostapd.service argus-network-dnsmasq.service)
+UNITS=(argus-network-recover.timer argus-network-recover.service argus-network-direct.service argus-network-development.service argus-network-rollback.service argus-network-rollback.timer argus-network-hostapd.service argus-network-dnsmasq.service)
 for unit in "${UNITS[@]}"; do
     [[ -f "$SOURCE/$unit" ]]
 done
@@ -93,6 +93,7 @@ systemctl daemon-reload
 # The access point transition owns manual service startup.
 if systemctl is-enabled --quiet argus-manual33.service; then systemctl disable argus-manual33.service; fi
 if systemctl is-enabled --quiet argus-wifi-test.service; then systemctl disable argus-wifi-test.service; fi
-systemctl enable argus-network-direct.service
+systemctl enable argus-network-direct.service argus-network-recover.timer
+systemctl start argus-network-recover.timer
 echo "Installed Argus-Direct. Existing files backed up at $BACKUP."
 echo "To activate after confirming the robot is stopped: sudo /usr/local/sbin/argus-network direct"

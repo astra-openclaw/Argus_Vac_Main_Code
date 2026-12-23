@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry Argus-Direct if the radio drops out of AP mode
+
+[Timer]
+OnBootSec=25s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

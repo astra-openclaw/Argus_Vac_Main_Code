@@ -29,7 +29,24 @@ stop_ap() {
     ip -4 addr flush dev "$WIFI" scope global
 }
 
+radio_ready() {
+    local info
+    info=$(iw dev "$WIFI" info) || return 1
+    grep -Eq '^[[:space:]]*type AP$' <<<"$info" &&
+        hostapd_cli -p /run/argus-hostapd -i "$WIFI" status | grep -qx 'state=ENABLED'
+}
+
+recover_direct() {
+    # Never take over the card during a development session or its rollback window.
+    [[ -f "$STATE/direct" && ! -f "$STATE/pending" ]] || return 0
+    if radio_ready && systemctl is-active --quiet "$DHCP"; then return 0; fi
+    sleep 3
+    if radio_ready && systemctl is-active --quiet "$DHCP"; then return 0; fi
+    start_direct
+}
+
 start_direct() {
+    touch "$STATE/direct"
     stop_manual
     systemctl stop "$TIMER"
     rm -f "$STATE/pending" "$STATE/client-ready"
@@ -53,7 +70,7 @@ start_direct() {
     ip -4 route replace 10.42.0.0/24 dev "$WIFI" scope link src 10.42.0.1
     systemctl start "$AP"
     for attempt in {1..20}; do
-        if hostapd_cli -p /run/argus-hostapd -i "$WIFI" status | grep -qx "state=ENABLED"; then
+        if radio_ready; then
             systemctl start "$DHCP"
             systemctl is-active --quiet "$DHCP"
             systemctl start "$MANUAL"
@@ -74,6 +91,7 @@ start_development() {
     # Arm a separate system timer before taking down the AP.
     systemctl restart "$TIMER"
     trap 'systemctl start --no-block "$DIRECT"' ERR
+    rm -f "$STATE/direct"
     stop_ap
     nmcli --wait 15 device set "$WIFI" managed yes
     nmcli --wait 40 connection up uuid "$client_uuid" ifname "$WIFI"
@@ -100,12 +118,13 @@ confirm_client() {
 case "$1" in
     development) systemctl start --no-block argus-network-development.service ;;
     direct) systemctl start --no-block "$DIRECT" ;;
-    confirm|_direct|_development|_rollback)
+    confirm|_direct|_development|_rollback|_recover)
         exec 9>"$STATE/transition.lock"
         flock -x 9
         case "$1" in
             confirm) confirm_client ;;
             _direct) start_direct ;;
+            _recover) recover_direct ;;
             _development) start_development ;;
             _rollback) if [[ -f "$STATE/pending" ]]; then start_direct; fi ;;
         esac

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the Argus-Direct radio after USB startup
+After=NetworkManager.service argus-network-direct.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/argus-network _recover
+TimeoutStartSec=150
