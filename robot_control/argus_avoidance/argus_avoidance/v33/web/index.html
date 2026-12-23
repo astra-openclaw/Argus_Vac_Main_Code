@@ -10,7 +10,6 @@
 </head>
 <body>
 <header>
-  <svg class="mark" viewBox="0 0 40 32" aria-hidden="true"><path d="M1 30 16 2h8l15 28h-9L20 10 10 30Z"/><path d="m15 30 5-10 5 10Z" fill="#ff3535"/></svg>
   <h1>ARGUS <span>VAC</span></h1>
   <div id="link">Offline</div>
   <button id="settings" aria-label="Settings and diagnostics"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/><path d="M8 3v6m8 0v6m-7 0v6" stroke-width="4"/></svg></button>
@@ -22,8 +21,8 @@
   </section>
   <section id="scan">
     <div class="label"><h2>LiDAR</h2><small id="scanInfo">Waiting</small><button class="expand" aria-label="Expand LiDAR">⛶</button></div>
-    <div class="surface"><canvas id="points" aria-label="Individual LiDAR returns, forward up"></canvas><span id="lidarNote" class="note">No scan</span>
-    <select id="range" aria-label="LiDAR radius"><option>1 m</option><option>2 m</option><option selected>3 m</option><option>6 m</option><option>12 m</option></select></div>
+    <div class="surface"><canvas id="points" aria-label="Raw LiDAR returns, clockwise from sensor zero. Tap for degrees and millimetres"></canvas><span id="lidarNote" class="note">No scan</span>
+    <select id="range" aria-label="LiDAR radius" title="Rings in millimetres. Tap a return to inspect."><option>1 m</option><option>2 m</option><option selected>3 m</option><option>6 m</option><option>12 m</option></select></div>
   </section>
 </main>
 <footer>

@@ -25,28 +25,78 @@ function surface(canvas) {
   const ctx=canvas.getContext("2d");ctx.scale(ratio,ratio);
   return [ctx,box.width,box.height];
 }
+function polarPoint(angle,distance,scale){
+  const t=angle*Math.PI/180;
+  return [Math.sin(t)*distance*scale,-Math.cos(t)*distance*scale];
+}
+let probe=null, rateSample=null, scanHz=null;
 function scan(data) {
   const [ctx,w,h]=surface($("points")), radius=parseInt($("range").value);
-  const r=Math.min(w,h)*.455, scale=r/radius;
+  if(w<2||h<2)return;
+  const now=performance.now(), size=Math.min(w,h);
+  const r=Math.max(1,size/2-19), scale=r/radius;
+  const sectors=data.source==="sectors";
+  // Estimate revolutions from sweep sequence, independent of viewer frame rate.
+  if(Number.isInteger(data.sequence)){
+    const t=now-(data.age_ms||0);
+    if(!rateSample||now-scanTime>600||data.sequence<rateSample.seq){
+      rateSample={t,seq:data.sequence};scanHz=null;
+    }else if(t-rateSample.t>=1000){
+      scanHz=1000*(data.sequence-rateSample.seq)/(t-rateSample.t);
+      rateSample={t,seq:data.sequence};
+    }
+  }
+  ctx.fillStyle="#2d2d2d";ctx.fillRect(0,0,w,h);
   ctx.translate(w/2,h/2);
-  ctx.strokeStyle="#414141";ctx.fillStyle="#999";ctx.font="10px monospace";
-  for(let i=1;i<=3;i++){
-    ctx.beginPath();ctx.arc(0,0,r*i/3,0,Math.PI*2);ctx.stroke();
-    ctx.fillText(+(radius*i/3).toFixed(1)+" m",5,-r*i/3+11);
+  ctx.lineWidth=1;ctx.strokeStyle="#424242";
+  ctx.font=(size<300?9:11)+"px 'Segoe UI',sans-serif";
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillStyle="#dedede";
+  for(let a=0;a<360;a+=30){
+    ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(...polarPoint(a,r,1));ctx.stroke();
+    ctx.fillText(String(a),...polarPoint(a,r+11,1));
   }
-  ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(r,0);ctx.moveTo(0,-r);ctx.lineTo(0,r);ctx.stroke();
-  ctx.fillStyle="#ff3535";
-  for(const [angle,distance,quality] of data.points){
-    if((!quality && data.source!=="sectors") || distance>radius || distance<.05) continue;
-    const t=(angle-data.front)*Math.PI/180;
-    ctx.fillRect(Math.sin(t)*distance*scale-1.3,-Math.cos(t)*distance*scale-1.3,2.6,2.6);
+  for(let i=1;i<=4;i++){
+    const ring=r*i/4;
+    ctx.beginPath();ctx.arc(0,0,ring,0,Math.PI*2);ctx.stroke();
+    ctx.fillText(String(Math.round(radius*i*250)),0,-ring+3);
   }
-  ctx.strokeStyle="#fff";ctx.lineWidth=1.5;
-  ctx.beginPath();ctx.arc(0,0,Math.max(6,.18*scale),0,Math.PI*2);ctx.stroke();
-  ctx.fillStyle="#fff";ctx.beginPath();ctx.moveTo(0,-6);ctx.lineTo(-4,4);ctx.lineTo(4,4);ctx.fill();
-  $("lidarNote").hidden=true;scanTime=performance.now();
-  $("scanInfo").textContent=data.points.length+(data.source==="sectors"?" sectors":" returns");
+  // Draw native C1 angles in wire order with no interpolation or pose correction.
+  const dot=size<320?1.6:2;
+  let closest=Infinity, sample=null;
+  ctx.fillStyle="#ed0000";
+  for(const point of data.points){
+    const [angle,distance,quality]=point;
+    if((!quality&&!sectors)||distance>radius||distance<.05)continue;
+    const [x,y]=polarPoint(angle,distance,scale);
+    ctx.fillRect(x-dot/2,y-dot/2,dot,dot);
+    if(probe){
+      const delta=(x-probe.x*w)**2+(y-probe.y*h)**2;
+      if(delta<closest){closest=delta;sample=point;}
+    }
+  }
+  const font=Math.max(10,Math.min(18,Math.floor(w/34),Math.floor(h/17)));
+  ctx.font=font+"px 'Segoe UI',sans-serif";ctx.fillStyle="#efefef";ctx.textAlign="left";
+  const left=8-w/2, top=font-h/2+2;
+  if(scanHz>0)ctx.fillText(scanHz.toFixed(2)+" Hz ("+Math.round(scanHz*60)+" rpm)",left,top);
+  if(sample){
+    const [x,y]=polarPoint(sample[0],sample[1],scale);
+    ctx.strokeStyle="#fff";ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.stroke();
+    ctx.fillText("A: "+sample[0].toFixed(1),left,top+font*1.4);
+    ctx.fillText("D: "+(sample[1]*1000).toFixed(1),left,top+font*2.8);
+  }
+  $("lidarNote").hidden=true;scanTime=now;
+  $("scanInfo").textContent=data.points.length+(sectors?" sectors":" returns");
 }
+function inspectPoint(e){
+  if(active||pendingStop||stopUnknown)return;
+  const b=$("points").getBoundingClientRect();
+  probe={x:(e.clientX-b.left)/b.width-.5,y:(e.clientY-b.top)/b.height-.5};
+  if(simulated)demoScan();
+}
+$("points").onpointerdown=inspectPoint;
+$("points").onpointermove=inspectPoint;
+$("points").onpointerleave=e=>{if(e.pointerType==="mouse"){probe=null;if(simulated)demoScan();}};
 function demoScan(){
   const points=[];
   for(let i=0;i<480;i++){
@@ -79,7 +129,7 @@ function update(s){
   connected=true;statusData=s;simulated=s.simulation;
   const preview=s.navigation.state==="PREVIEW", live=!!s.drive_enabled&&!simulated;
   $("stick").hidden=$("stop").hidden=$("mode").hidden=$("speedBox").hidden=preview;
-  if(preview)$("points").setAttribute("aria-label","Nearest measured range per sector, forward up");
+  if(preview)$("points").setAttribute("aria-label","Nearest measured range per sector, sensor zero up");
   $("link").textContent=simulated?"Simulation":preview?"Motor-off preview":live?"Manual · USB":"Drive locked";
   $("message").textContent=pendingStop?"Stopping…":stopUnknown?"Stop unconfirmed":
     switching?"Switching Wi-Fi…":preview?"Read-only · No motor controls":
@@ -255,7 +305,7 @@ for(const button of document.querySelectorAll(".expand"))button.onclick=()=>{
   document.querySelector("main").classList.toggle("focus",large);
   if(simulated){demoScan();demoCamera();}
 };
-$("range").onchange=()=>{if(simulated)demoScan();};
+$("range").onchange=()=>{probe=null;if(simulated)demoScan();};
 window.addEventListener("resize",()=>{if(simulated){demoCamera();demoScan();}});
 if(file) update(demo);
 else if(direct){

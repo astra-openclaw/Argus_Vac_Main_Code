@@ -61,3 +61,11 @@ assert.equal(String(sandbox.wheelMix(0,1,true)),"35,35");
 elements.speed.value="0";
 assert.equal(String(sandbox.wheelMix(0,1,false)),"0,0");
 console.log("PASS manual speed, assisted limit and development availability");
+
+assert.equal(/class\s*=\s*["'][^"']*\bmark\b[^"']*["']/.test(html),false);
+for(const [angle,expectedX,expectedY] of [[0,0,-6],[90,6,0]]){
+  const [x,y]=sandbox.polarPoint(angle,2,3);
+  assert.ok(Math.abs(x-expectedX)<1e-9,`unexpected x at ${angle} degrees: ${x}`);
+  assert.ok(Math.abs(y-expectedY)<1e-9,`unexpected y at ${angle} degrees: ${y}`);
+}
+console.log("PASS logo removed and scan coordinates clockwise from sensor zero");
