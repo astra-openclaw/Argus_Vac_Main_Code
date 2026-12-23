@@ -17,8 +17,7 @@ from .coverage_v21 import CoverageTrail
 from .loops_v22 import AttemptHistory, LoopTrail, approach_reserve
 from .oscillation_v2 import HeadingHistory
 from .v3.pilot import Pilot
-from .v3.mapping import Footprint
-from .v3.registration import WallMap
+from .v3.escape import EscapePilot, RegisteredPilot
 from .v3.tracking import Tracker
 
 BODY = Envelope(.22, .18, .19, .04, .32)
@@ -27,17 +26,6 @@ SUBSTEPS = 5
 # Current decision interval + queued request + braking + 3 cm model allowance.
 PIVOT_TRAVEL = .16*(2*DT) + .16**2/(2*.6) + .03
 END = {'INCOMPLETE', 'TIMEOUT', 'FAULT_STOP', 'CANCELLED', 'COMPLETE'}
-
-
-class RegisteredPilot(Pilot):
-    """V3 heading and route selection with the V3.1 wall estimator."""
-    def __init__(self, width):
-        super().__init__(width)
-        self.grid = WallMap(Footprint(width))
-
-    def diagnostics(self):
-        return dict(super().diagnostics(), ambiguous=self.grid.ambiguous,
-                    registration_issue=self.grid.registration_issue)
 
 
 class RankingTracker(Tracker):
@@ -62,7 +50,8 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
     if not 0 < angle <= 180 or seconds <= 0:
         raise ValueError('Invalid trial')
     tracking = policy in ('v31', 'v34rank')
-    registered = tracking or policy == 'v34'
+    escape = policy == 'v35'
+    registered = tracking or policy == 'v34' or escape
     v3 = registered or policy == 'v3'
     loops = policy == 'loops' or v3
     if not v3 and width_cm != 16:
@@ -73,14 +62,14 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                          pivot_travel=PIVOT_TRAVEL if policy == 'predictive' or recovery else None)
     sensor, score = Sensor(room, seed, noise), Scorer(room, BODY)
     x, y, yaw = room.start
-    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops', 'v3', 'v31', 'v34', 'v34rank'):
+    if policy not in ('baseline', 'memory', 'adaptive', 'wide', 'predictive', 'recovery', 'coverage', 'loops', 'v3', 'v31', 'v34', 'v34rank', 'v35'):
         raise ValueError('Unknown policy')
     if delay_aware and not recovery:
         raise ValueError('Delay candidate requires recovery policy')
     budget = DelayBudget() if delay_aware else None
     if loops:
         pilots = {'v3': Pilot, 'v31': Tracker, 'v34': RegisteredPilot,
-                  'v34rank': RankingTracker}
+                  'v34rank': RankingTracker, 'v35': EscapePilot}
         trail = pilots[policy](width_cm) if v3 else LoopTrail()
         history = AttemptHistory()
     else:
@@ -93,7 +82,7 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
     speed = omega = distance = 0.
     pending = [None] * (2 if lag else 1)
     estimated_yaw = yaw
-    target = None
+    target = wall_target = None
     trace, transitions = [], Counter()
     minutes = []
     previous = None
@@ -114,6 +103,10 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
         turning = nav.navigator.direction
         sign = 1 if turning == 'left' else -1
         remaining = angle if target is None else math.degrees(target-estimated_yaw)*sign
+        if escape and target is not None and trail.fresh and omega != 0:
+            # Correct wheel-slip error once the turn starts. The wall frame is
+            # continuous, so the signed remaining sweep never wraps at pi.
+            remaining = math.degrees(wall_target-trail.yaw)*sign
         # Subtracting absolute headings can round a half-turn above 180 degrees.
         if target is not None and 180 < remaining <= 180 + 1e-10:
             remaining = 180.
@@ -131,12 +124,15 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
             preferred, left, right = trail.suggest(now, sweep, nav.pose, BODY, angles, nav.pivot_travel, history)
         pause = tracking and ((previous == 'EXPLORE' and trail.brake(nav.pivot_travel))
                               or (previous == 'ASSESS' and trail.reassess))
+        if escape and previous == 'EXPLORE' and sweep is not None:
+            pause = trail.approach(sweep.scan(*nav.pose), BODY, nav.pivot_travel, speed)
         state = nav.step(now, sweep, start=tick == 0, stopped=speed == omega == 0 and not any(pending),
                          progress=progress, turn_done=done,
                          cancel=cancel_at is not None and now >= cancel_at,
                          left_deg=max(.1, remaining) if turning == 'left' else left,
                          right_deg=max(.1, remaining) if turning == 'right' else right,
-                         preferred=preferred, pause=pause)
+                         preferred=preferred, pause=pause,
+                         selected_only=escape and previous == 'ASSESS')
         if registered and state == 'STOPPED' and tick == 0:
             # A rejected initial registration cannot generate another start edge.
             state = 'CANCELLED' if cancel_at is not None and now >= cancel_at else 'FAULT_STOP'
@@ -150,6 +146,9 @@ def run(room, seconds=300, seed=1, noise=.005, angle=90, dropout=(),
                     history.selected(trail.x, trail.y, trail.yaw, relative)
                 elif history is not None:
                     history.depart(trail.x, trail.y, trail.yaw)
+                if escape:
+                    trail.started(now, relative)
+                    wall_target = trail.yaw + relative
                 target = estimated_yaw + relative
         else:
             target = None
@@ -223,7 +222,7 @@ if __name__ == '__main__':
     p.add_argument('--angle', type=float, default=90)
     p.add_argument('--noise', type=float, default=.005)
     p.add_argument('--output', type=Path)
-    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops','v3','v31','v34','v34rank'), default='baseline')
+    p.add_argument('--policy', choices=('baseline','memory','adaptive','wide','predictive','recovery','coverage','loops','v3','v31','v34','v34rank','v35'), default='baseline')
     p.add_argument('--delay-aware', action='store_true')
     p.add_argument('--width-cm', type=int, default=16)
     a = p.parse_args()

@@ -81,7 +81,7 @@ class LidarNavigator:
 
     def step(self, now, sweep=None, *, start=False, stopped=False, reset=False,
              cancel=False, fault=False, progress=False, complete=False, turn_done=False,
-             left_deg=90., right_deg=90., preferred=None, pause=False):
+             left_deg=90., right_deg=90., preferred=None, pause=False, selected_only=False):
         """Angles are candidate remaining rotations relative to this sweep.
 
         Supply updated angles during a turn; this layer does not estimate yaw.
@@ -91,6 +91,10 @@ class LidarNavigator:
         if type(preferred) is str and preferred in obs.routes:
             order = (preferred,) + tuple(r for r in obs.routes if r != preferred)
             self.observation = obs = Observation(obs.reason, order, obs.bounds)
+        if selected_only:
+            # A rejected proposal must not become a default turn or forward step.
+            obs = Observation(obs.reason, (preferred,) if preferred in obs.routes else (), obs.bounds)
+            self.observation = obs
         return self.navigator.step(
             now, scan_id=self._sequence if obs.bounds else None, routes=obs.routes,
             start=start, stopped=stopped, reset=reset, cancel=cancel, fault=fault,

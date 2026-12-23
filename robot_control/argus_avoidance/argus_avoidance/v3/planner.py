@@ -53,7 +53,7 @@ def lanes(mask, pitch):
                 yield (a, y), (b, y)
 
 
-def plan(grid, radius, *, revisit=False):
+def plan(grid, radius, *, revisit=False, excluded=None):
     start = pixel(grid.x, grid.y)
     distance = grid.distance * CELL
     free = (grid.evidence < 0) & (distance > radius)
@@ -63,10 +63,15 @@ def plan(grid, radius, *, revisit=False):
                                  np.ones((3, 3), np.uint8)).astype(bool)
     lane_mask &= distance > radius
     unseen = grid.covered == 0
+    if excluded is not None:
+        # Cool only destinations. Connectors through these cells remain usable.
+        unseen &= ~excluded
     border = free & unseen & (distance <= radius + .12)
     ends = {}
     for a, b in lanes(lane_mask, grid.footprint.pitch):
         lo, hi = sorted((a[0], b[0]))
+        if excluded is not None and (excluded[a[1], a[0]] or excluded[b[1], b[0]]):
+            continue
         if unseen[a[1], lo:hi+1].mean() >= .45:
             ends[a] = b
     targets = np.zeros_like(free)

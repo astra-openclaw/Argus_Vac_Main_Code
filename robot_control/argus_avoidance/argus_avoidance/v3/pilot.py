@@ -75,6 +75,7 @@ class Pilot:
             probes.add(round(math.degrees(target)))
         if history:
             probes.update((25, -25, 65, -65, 115, -115, 160, -160))
+        probes.update(self.extra_probes())
         ranked = []
         for deg in sorted(probes):
             if (deg == 0 and not forward) or 0 < abs(deg) < 15:
@@ -106,6 +107,12 @@ class Pilot:
                 score += .45 if not history else 4.
             score += self.preference(deg, reach, target, gain, history)
             ranked.append((score, deg))
+        return self.choose(ranked, scan, body, pivot_travel, history)
+
+    def extra_probes(self):
+        return ()
+
+    def choose(self, ranked, scan, body, pivot_travel, history):
         # Check proposed exits in rank order. The adapter independently checks
         # the final choice on this sweep and vetoes later obstructions.
         for _, deg in sorted(ranked, reverse=True):

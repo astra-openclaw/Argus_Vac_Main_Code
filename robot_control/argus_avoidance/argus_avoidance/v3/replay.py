@@ -22,7 +22,7 @@ GOLD = (105, 191, 255)
 DARK = (34, 21, 10)
 FPS = 20
 LABELS = {'loops': 'V2.2', 'v3': 'V3 alpha', 'v31': 'V3.1',
-          'v34': 'V3.4', 'v34rank': 'V3.4 R'}
+          'v34': 'V3.4', 'v34rank': 'V3.4 R', 'v35': 'V3.5'}
 
 
 def text(image, x, y, line, color=INK, scale=.65, weight=1):
@@ -53,7 +53,7 @@ class Track:
             error, _ = pose_errors(self.data)
             self.peak = np.maximum.accumulate(error)*100
 
-    def frame(self, image, x, label, seconds):
+    def frame(self, image, x, label, seconds, *, pose=None):
         t = min(seconds, self.trace[-1]['t'])
         i = min(int(t*5 + 1e-8), len(self.trace)-1)
         q = self.trace[i]
@@ -76,7 +76,8 @@ class Track:
             return round(left+p[0]*scale/CELL), round(top+height-p[1]*scale/CELL)
         pts = np.array([projected(a['pose']) for a in self.trace[max(0, i-25):i+1]])
         cv2.polylines(image, [pts], False, INK, 2, cv2.LINE_AA)
-        robot(image, projected(q['pose']), q['pose'][2], self.color)
+        position = q['pose'] if pose is None else pose
+        robot(image, projected(position), position[2], self.color)
         text(image, x, 708, f'{pct:.2f}% covered', self.color, .87, 2)
         state = {'TIMEOUT': 'Time limit', 'INCOMPLETE': 'Stopped early',
                  'REORIENT': 'Turning', 'EXPLORE': 'Forward', 'ASSESS': 'Assessing',
@@ -256,7 +257,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('--before', choices=LABELS, default='loops')
-    parser.add_argument('--after', choices=('v3', 'v31', 'v34', 'v34rank'), default='v3')
+    parser.add_argument('--after', choices=('v3', 'v31', 'v34', 'v34rank', 'v35'), default='v3')
     parser.add_argument('--speed', type=int, choices=(5, 10, 20, 90), default=10)
     parser.add_argument('--study', action='store_true', help='Render the V3.4 study against V3.1')
     parser.add_argument('--output', type=Path)
