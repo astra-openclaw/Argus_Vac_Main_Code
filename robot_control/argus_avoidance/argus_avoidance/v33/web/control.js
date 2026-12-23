@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const file = location.protocol === "file:";
+const direct = !file && document.documentElement.dataset.direct==="1";
 let token = "", statusData = null, active = null, connected = false;
 let frameUrl, capture, lastTime = 0, scanTime = 0, frames = 0, fps = 0, period = 0;
 let slow = false, fastFrames = 0;
@@ -12,7 +13,7 @@ async function api(path, data, timeout=600) {
   const abort = new AbortController(), timer = setTimeout(()=>abort.abort(), timeout);
   try {
     const response = await fetch(path,{method:data?"POST":"GET",cache:"no-store",
-      headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      headers:direct?{"X-Argus-Direct":"1","Content-Type":"application/json"}:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
       body:data?JSON.stringify(data):undefined,signal:abort.signal});
     if (!response.ok) throw Error("Request failed "+response.status);
     return path.startsWith("/camera/")?{headers:response.headers,body:await response.blob()}:await response.json();
@@ -113,10 +114,10 @@ function offline(){
 }
 async function poll(){
   if(file) return;
-  if(!token||polling||switching||pendingStop) return;
+  if((!direct&&!token)||polling||switching||pendingStop) return;
   const version=revision;
   polling=true;
-  try{const state=await api("/state");if(token&&version===revision)update(state);}catch{if(version===revision)offline();}
+  try{const state=await api("/state");if((direct||token)&&version===revision)update(state);}catch{if(version===revision)offline();}
   finally{polling=false;}
 }
 async function lidar(){
@@ -191,7 +192,7 @@ async function stop(){
   }
   active=null;$("knob").style.transform="";
   if(file){$("message").textContent="Stopped";return;}
-  if(!token||pendingStop)return;
+  if((!direct&&!token)||pendingStop)return;
   pendingStop=true;revision++;
   $("message").textContent="Stopping…";
   try{
@@ -256,5 +257,10 @@ for(const button of document.querySelectorAll(".expand"))button.onclick=()=>{
 };
 $("range").onchange=()=>{if(simulated)demoScan();};
 window.addEventListener("resize",()=>{if(simulated){demoCamera();demoScan();}});
-if(file) update(demo);else $("pair").showModal();
+if(file) update(demo);
+else if(direct){
+  $("unpair").hidden=true;
+  $("pair").remove();
+  poll();
+}else $("pair").showModal();
 setInterval(poll,450);lidar();video();

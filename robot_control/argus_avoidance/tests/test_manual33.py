@@ -1,7 +1,8 @@
 import threading
 import unittest
+from types import SimpleNamespace
 
-from argus_avoidance.v33.manual import ManualControl
+from argus_avoidance.v33.manual import ManualControl, ManualHandler
 
 
 class FakeMotor:
@@ -148,6 +149,49 @@ class TestManualControl(unittest.TestCase):
         self.assertEqual(self.motor.wheels, (0, 0))
         self.assertEqual(len(self.motor.drives), 1)
         self.assertTrue(self.control.state()["stop_confirmed"])
+
+
+
+class TestManualAuthorization(unittest.TestCase):
+    def authorized(self, ip="10.42.0.20", method="GET", **changes):
+        headers = {"Host": "10.42.0.1:8833", "X-Argus-Direct": "1"}
+        if method == "POST":
+            headers["Origin"] = "https://10.42.0.1:8833"
+        for key, value in changes.items():
+            if value is None:
+                headers.pop(key, None)
+            else:
+                headers[key] = value
+        handler = SimpleNamespace(client_address=(ip, 123), headers=headers, command=method)
+        return ManualHandler.authorized(handler)
+
+    def test_hotspot_address_bounds(self):
+        for ip in ("10.42.0.1", "10.42.0.20", "10.42.0.90"):
+            with self.subTest(ip=ip):
+                self.assertTrue(self.authorized(ip))
+        for ip in ("10.42.0.0", "10.42.0.2", "10.42.0.19", "10.42.0.91",
+                   "10.42.1.20", "127.0.0.1", "192.168.0.20"):
+            with self.subTest(ip=ip):
+                self.assertFalse(self.authorized(ip))
+
+    def test_host_and_direct_header(self):
+        for changes in ({"Host": None}, {"Host": "example.com:8833"},
+                        {"Host": "10.42.0.1"}, {"X-Argus-Direct": None},
+                        {"X-Argus-Direct": "0"}):
+            with self.subTest(changes=changes):
+                self.assertFalse(self.authorized(**changes))
+
+    def test_post_requires_matching_origin(self):
+        self.assertTrue(self.authorized(method="POST"))
+        for origin in (None, "http://10.42.0.1:8833", "https://example.com",
+                       "https://10.42.0.1", "null"):
+            with self.subTest(origin=origin):
+                self.assertFalse(self.authorized(method="POST", Origin=origin))
+
+    def test_get_origin_optional_but_must_match_if_present(self):
+        self.assertTrue(self.authorized())
+        self.assertTrue(self.authorized(Origin="https://10.42.0.1:8833"))
+        self.assertFalse(self.authorized(Origin="https://example.com"))
 
 
 if __name__ == "__main__":

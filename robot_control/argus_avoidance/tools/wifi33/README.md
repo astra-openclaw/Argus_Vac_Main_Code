@@ -2,7 +2,7 @@
 
 For Justin's staged installation, use `bash ~/argus/manual33/tools/setup-manual33` from Ethernet SSH with motor power off and ESP32 removed from the Mega. It checks the stopped Mega, asks for the PC network locally, prints the Pi's Wi-Fi address, disables the legacy bridge and activates Direct. Keep the address for SSH. Reserve it on the router if needed.
 
-Open https://10.42.0.1:8833/ on Argus-Direct. Use the existing pairing key privately. The manual joystick requires live video and defaults to 35%. Test release, Stop, loss of Wi-Fi and correct wheel directions on raised wheels before floor use. There is no automatic obstacle guard. On a rejected switch, close Settings to use Stop. Development mode stops the controller and leaves SSH available. The camera service stays local.
+Open https://10.42.0.1:8833/ on Argus-Direct. Every device on this hotspot can control Argus. Keep the Wi-Fi password private. No separate pairing key is required. The manual joystick requires live video and defaults to 35%. Test release, Stop, loss of Wi-Fi and correct wheel directions on raised wheels before floor use. There is no automatic obstacle guard. On a rejected switch, close Settings to use Stop. Development mode stops the controller and leaves SSH available. The camera service stays local.
 
 For recovery over Ethernet, stop the manual service with `sudo systemctl stop argus-manual33` and disable automatic AP startup with `sudo systemctl disable argus-network-direct`. Do not restart the legacy bridge without restoring its prior hardware configuration. Original preview and checkout remain separate.
 

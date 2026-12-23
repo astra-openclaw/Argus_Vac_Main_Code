@@ -11,7 +11,7 @@ import time
 
 from .mega import Mega, MegaError
 from .sensors import Sensors, C1Reader
-from .server import Handler, Server, watchdog
+from .server import Handler, Server, WEB, watchdog
 
 
 class RawSensors(Sensors):
@@ -222,11 +222,28 @@ class ManualControl:
             return self._state()
 
 
+DIRECT_CLIENTS = {"10.42.0.1"} | {f"10.42.0.{i}" for i in range(20, 91)}
+
+
 class ManualHandler(Handler):
+    # The WPA-protected hotspot is the trust boundary. Header checks prevent
+    # cross-origin browser requests, not native clients on the same network.
+    def authorized(self):
+        host = "10.42.0.1:8833"
+        addr = self.client_address[0]
+        origin = self.headers.get("Origin")
+        return (addr in DIRECT_CLIENTS and self.headers.get("Host") == host
+                and self.headers.get("X-Argus-Direct") == "1"
+                and (origin == "https://" + host or
+                     (self.command == "GET" and origin is None)))
+
     def do_GET(self):
+        if self.path == "/":
+            page = (WEB / "index.html").read_bytes()
+            return self.reply(200, page.replace(b'<html lang="en">', b'<html lang="en" data-direct="1">'), "text/html")
         if self.path == "/state":
             if not self.authorized():
-                return self.reply(401, {"error": "Pair this device"})
+                return self.reply(401, {"error": "Connect to Argus-Direct"})
             try:
                 return self.reply(200, self.server.control.state())
             except (RuntimeError, OSError, ValueError):
@@ -260,13 +277,10 @@ def main():
     parser.add_argument("--profile", required=True, type=Path)
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
-    parser.add_argument("--token-file", required=True, type=Path)
+    parser.add_argument("--token-file", help=argparse.SUPPRESS)  # Older systemd units
     parser.add_argument("--mega", required=True)
     parser.add_argument("--allow-development", action="store_true")
     args = parser.parse_args()
-    token = args.token_file.read_text().strip()
-    if len(token) < 24 or any(c.isspace() for c in token) or not token.isascii():
-        parser.error("Invalid pairing token file")
     done = threading.Event()
     server = motor = sensors = None
     control = None
@@ -276,7 +290,7 @@ def main():
         ctx.load_cert_chain(args.cert, args.key)
         server.socket = ctx.wrap_socket(server.socket, server_side=True,
                                         do_handshake_on_connect=False)
-        server.local, server.token = False, token
+        server.local = False
         motor = ManualMega(args.mega)
         time.sleep(3)  # Allow the Mega to reset on USB open.
         motor.stop()
