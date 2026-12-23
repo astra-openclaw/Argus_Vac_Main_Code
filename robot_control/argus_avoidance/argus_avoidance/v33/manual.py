@@ -229,6 +229,9 @@ class ManualHandler(Handler):
     # Reuse TLS for successive frame and telemetry GETs. Finish each command
     # connection separately, including requests rejected before reading a body.
     protocol_version = "HTTP/1.1"
+    # Flush headers and JPEG together, without waiting for a delayed TCP ACK.
+    wbufsize = 65536
+    disable_nagle_algorithm = True
 
     def end_headers(self):
         if (self.command != "GET" or self.close_connection
