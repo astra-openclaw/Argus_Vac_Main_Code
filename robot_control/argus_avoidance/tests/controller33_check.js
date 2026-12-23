@@ -69,3 +69,20 @@ for(const [angle,expectedX,expectedY] of [[0,0,-6],[90,6,0]]){
   assert.ok(Math.abs(y-expectedY)<1e-9,`unexpected y at ${angle} degrees: ${y}`);
 }
 console.log("PASS logo removed and scan coordinates clockwise from sensor zero");
+
+assert(!html.includes("<h1>ARGUS"));
+assert(html.includes('value="60">Native'));
+let draws=0, clears=0, sizes=0, width=0, height=0;
+Object.defineProperties(elements.scene,{
+  width:{get:()=>width,set:v=>{width=v;sizes++;}},
+  height:{get:()=>height,set:v=>{height=v;sizes++;}}
+});
+elements.scene.getContext=()=>({drawImage(){draws++;},clearRect(){clears++;}});
+for(let i=0;i<5;i++)sandbox.presentFrame({naturalWidth:640,naturalHeight:480});
+assert.equal(draws,5);
+assert.equal(sizes,2);
+assert.equal(clears,0);
+sandbox.invalidateVideo();sandbox.invalidateVideo();
+assert.equal(clears,1);
+assert.equal(elements.cameraNote.hidden,false);
+console.log("PASS persistent video surface, no per-frame resize and stale frame cleared");

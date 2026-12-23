@@ -3,8 +3,8 @@ const $ = id => document.getElementById(id);
 const file = location.protocol === "file:";
 const direct = !file && document.documentElement.dataset.direct==="1";
 let token = "", statusData = null, active = null, connected = false;
-let frameUrl, capture, lastTime = 0, scanTime = 0, frames = 0, fps = 0, period = 0;
-let slow = false, fastFrames = 0;
+let capture=0, frameVisible=false, lastTime=0, scanTime=0, frames=0, fps=0, period=0;
+let slow = false, fastFrames = 0, sourceHeight = 0;
 let simulated = file, pendingStop = false, polling = false;
 const demo = {mode:"stopped",reason:"Simulation",simulation:true,epoch:1,
               navigation:{state:"SIMULATION"},available:["manual","assist"]};
@@ -157,7 +157,10 @@ $("speed").oninput=()=>{
   $("percent").textContent=$("speed").value+"%";
 };
 function offline(){
-  connected=false;$("link").textContent="Disconnected";
+  revision++;
+  connected=false;
+  if(!simulated){capture=lastTime=frames=fps=period=0;invalidateVideo();}
+  $("link").textContent="Disconnected";
   $("message").textContent="Drive locked";
   $("stick").setAttribute("aria-disabled","true");
   if(active) stop();
@@ -176,38 +179,87 @@ async function lidar(){
   }
   setTimeout(lidar,80);
 }
+function decodeFrame(img,url,timeout){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>finish(Error("Frame decode timed out")),timeout);
+    function finish(error){
+      clearTimeout(timer);
+      img.onload=img.onerror=null;
+      if(error)reject(error);else resolve();
+    }
+    img.onload=()=>{
+      // Safari can signal load before decoding all pixels.
+      if(typeof img.decode==="function")img.decode().then(()=>finish(),finish);
+      else finish();
+    };
+    img.onerror=()=>finish(Error("Frame decode failed"));
+    img.src=url;
+  });
+}
+function presentFrame(img){
+  const canvas=$("scene");
+  if(!img.naturalWidth||!img.naturalHeight)throw Error("Empty frame");
+  if(canvas.width!==img.naturalWidth||canvas.height!==img.naturalHeight){
+    canvas.width=img.naturalWidth;
+    canvas.height=img.naturalHeight;
+  }
+  // One synchronous draw replaces the displayed pixels, after decoding offscreen.
+  canvas.getContext("2d").drawImage(img,0,0);
+  canvas.setAttribute("aria-label","Live camera");
+  frameVisible=true;
+  $("cameraNote").hidden=true;
+}
+function invalidateVideo(){
+  if(frameVisible){
+    const canvas=$("scene");
+    canvas.getContext("2d").clearRect(0,0,canvas.width,canvas.height);
+    frameVisible=false;
+  }
+  $("cameraNote").hidden=false;
+  $("videoInfo").textContent="Unavailable";
+}
 async function video(){
-  const now=performance.now(), target=Number($("profile").value);
+  const now=performance.now(), target=Math.min(60,Math.max(1,Number($("profile").value)||30));
   if(connected&&!simulated&&!document.hidden){
+    let url,img;
+    const version=revision;
     try{
-      const limit=[1080,720,720,480][$("profile").selectedIndex];
-      const res=await api("/camera/"+(slow?480:limit),null,450), grab=res.headers.get("X-Grab");
-      const blob=res.body;
+      const limit=[1080,1080,720,480][$("profile").selectedIndex]||1080;
+      const requested=slow&&sourceHeight>480?480:limit;
+      const res=await api("/camera/"+requested,null,400);
+      const grab=Number(res.headers.get("X-Grab"));
       const elapsed=performance.now()-now;
       if(elapsed>120){slow=true;fastFrames=0;}
       else if(slow && elapsed<45 && ++fastFrames>=60){slow=false;fastFrames=0;}
-      if(connected && grab && grab!==capture && performance.now()-now<400){
-        const url=URL.createObjectURL(blob),img=$("frame");
-        img.src=url;
-        try{await img.decode();}catch{URL.revokeObjectURL(url);throw Error("Frame decode failed");}
-        if(performance.now()-now>=400){URL.revokeObjectURL(url);img.hidden=true;throw Error("Late frame");}
-        if(frameUrl)URL.revokeObjectURL(frameUrl);
-        frameUrl=url;capture=grab;lastTime=performance.now();
-        img.hidden=false;$("cameraNote").hidden=true;
-        frames++;
-        if(lastTime-period>=1000){
-          fps=Math.round(frames*1000/(lastTime-period));frames=0;period=lastTime;
-        }
-        $("videoInfo").textContent=img.naturalHeight+"p · "+fps+" fps";
+      if(!connected||simulated||document.hidden||version!==revision||
+          !Number.isFinite(grab)||grab<=0||grab<=capture||elapsed>=400)return;
+      url=URL.createObjectURL(res.body);
+      img=new Image();
+      await decodeFrame(img,url,Math.max(1,400-elapsed));
+      if(!connected||simulated||document.hidden||version!==revision||performance.now()-now>=400)return;
+      if(requested===limit&&limit>480)sourceHeight=img.naturalHeight;
+      presentFrame(img);
+      capture=grab;lastTime=performance.now();
+      frames++;
+      if(!period){period=lastTime;frames=0;}
+      else if(lastTime-period>=1000){
+        fps=Math.round(frames*1000/(lastTime-period));frames=0;period=lastTime;
       }
+      $("videoInfo").textContent=img.naturalHeight+"p · "+fps+" fps";
     }catch{}
-  }
-  setTimeout(video,Math.max(5,1000/target-(performance.now()-now)));
+    finally{
+      if(img){img.onload=img.onerror=null;img.removeAttribute("src");}
+      if(url)URL.revokeObjectURL(url);
+      // Schedule a single successor, including after timeouts and skipped frames.
+      setTimeout(video,Math.max(0,1000/target-(performance.now()-now)));
+    }
+  }else setTimeout(video,1000/target);
 }
 setInterval(()=>{
   const now=performance.now();
-  if(!simulated && (!connected||now-lastTime>500)){
-    $("frame").hidden=true;$("cameraNote").hidden=false;$("videoInfo").textContent="Unavailable";
+  if(!simulated&&(!connected||!lastTime||now-lastTime>500)){
+    invalidateVideo();
+    if(active)stop();
   }
   if(!simulated && (!connected||now-scanTime>400)){
     $("points").width=$("points").width;$("lidarNote").hidden=false;$("scanInfo").textContent="Unavailable";

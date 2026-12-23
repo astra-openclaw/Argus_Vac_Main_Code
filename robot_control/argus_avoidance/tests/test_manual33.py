@@ -194,5 +194,34 @@ class TestManualAuthorization(unittest.TestCase):
         self.assertFalse(self.authorized(Origin="https://example.com"))
 
 
+
+class TestVideoConnection(unittest.TestCase):
+    def test_keep_alive_only_for_reads(self):
+        import http.client
+        from argus_avoidance.v33.manual import ManualHandler, Server
+        server = Server(("127.0.0.1", 0), ManualHandler)
+        server.local = False
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        client = http.client.HTTPConnection(*server.server_address, timeout=2)
+        try:
+            client.request("GET", "/")
+            self.assertIn(b'data-direct="1"', client.getresponse().read())
+            first = client.sock
+            self.assertIsNotNone(first)
+            client.request("GET", "/control.js")
+            self.assertIn(b"presentFrame", client.getresponse().read())
+            self.assertIs(first, client.sock)
+            client.request("POST", "/drive", body=b"{}")
+            reply = client.getresponse()
+            self.assertEqual(reply.status, 401)
+            self.assertTrue(reply.will_close)
+            reply.read()
+        finally:
+            client.close()
+            server.shutdown()
+            server.server_close()
+            worker.join(2)
+
 if __name__ == "__main__":
     unittest.main()

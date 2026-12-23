@@ -226,6 +226,16 @@ DIRECT_CLIENTS = {"10.42.0.1"} | {f"10.42.0.{i}" for i in range(20, 91)}
 
 
 class ManualHandler(Handler):
+    # Reuse TLS for successive frame and telemetry GETs. Finish each command
+    # connection separately, including requests rejected before reading a body.
+    protocol_version = "HTTP/1.1"
+
+    def end_headers(self):
+        if (self.command != "GET" or self.close_connection
+                or "Transfer-Encoding" in self.headers or "Content-Length" in self.headers):
+            self.send_header("Connection", "close")
+        super().end_headers()
+
     # The WPA-protected hotspot is the trust boundary. Header checks prevent
     # cross-origin browser requests, not native clients on the same network.
     def authorized(self):

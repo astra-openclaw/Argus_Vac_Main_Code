@@ -10,14 +10,13 @@
 </head>
 <body>
 <header>
-  <h1>ARGUS <span>VAC</span></h1>
   <div id="link">Offline</div>
   <button id="settings" aria-label="Settings and diagnostics"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/><path d="M8 3v6m8 0v6m-7 0v6" stroke-width="4"/></svg></button>
 </header>
 <main>
   <section id="video">
     <div class="label"><h2>Camera</h2><small id="videoInfo">No frame</small><button class="expand" aria-label="Expand camera">⛶</button></div>
-    <div class="surface"><canvas id="scene" aria-label="Simulated camera view"></canvas><img id="frame" hidden alt="Live camera"><span id="cameraNote" class="note">No frame</span></div>
+    <div class="surface"><canvas id="scene" aria-label="Camera view"></canvas><span id="cameraNote" class="note">No frame</span></div>
   </section>
   <section id="scan">
     <div class="label"><h2>LiDAR</h2><small id="scanInfo">Waiting</small><button class="expand" aria-label="Expand LiDAR">⛶</button></div>
@@ -34,8 +33,8 @@
 </footer>
 <dialog id="panel">
 <form method="dialog"><h2>Settings</h2><button aria-label="Close settings">×</button></form>
-<label for="profile">Video target</label><select id="profile"><option value="30">Native · 30 fps</option><option value="60">720p · 60 fps</option><option value="30">720p · 30 fps</option><option value="30">480p · 30 fps</option></select>
-<p>Resolution depends on the camera source. Slow links reduce the refresh rate.</p>
+<label for="profile">Video target</label><select id="profile"><option value="60">Native · 60 fps</option><option value="30">Native · 30 fps</option><option value="30">720p · 30 fps</option><option value="30">480p · 30 fps</option></select>
+<p>Resolution depends on the camera source. The frame counter shows the actual display rate.</p>
 <h2>Diagnostics</h2><pre id="diag"></pre>
 <button id="development" hidden disabled>Switch to Development Mode</button><p id="networkNote" role="status"></p>
 <button id="unpair">Disconnect</button>
