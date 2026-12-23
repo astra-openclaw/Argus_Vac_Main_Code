@@ -15,20 +15,27 @@ def read(path):
         con.request("GET", path, headers={"Authorization": "Bearer " + token})
         response = con.getresponse()
         if response.status != 200:
-            raise ValueError(path)
+            sys.exit(f"{path} returned HTTP {response.status}")
         return response.read()
     finally:
         con.close()
 
 try:
+    stage = "Controller"
+    if not Path("/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0").exists():
+        sys.exit("Mega USB connection missing")
     state = json.loads(read("/state"))
     if not (state["stop_confirmed"] and state["available"] == ["manual"]
             and state["max_manual_percent"] == 100 and state["development_enabled"]):
         sys.exit("Manual controller not ready")
+    stage = "Camera"
     if not read("/camera/1080").startswith(b"\xff\xd8"):
         sys.exit("No camera JPEG")
+    stage = "LiDAR"
     if not json.loads(read("/points"))["points"]:
         sys.exit("No raw returns")
     print("PASS stopped, manual 100%, camera, raw LiDAR")
-except (OSError, ValueError, http.client.HTTPException):
-    sys.exit(1)
+except ConnectionRefusedError:
+    sys.exit("Controller connection refused. Check argus-manual33.service")
+except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as error:
+    sys.exit(f"{stage} check failed ({type(error).__name__})")
