@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+WIFI_FILE=/etc/argus-network/wifi-device
+MANUAL=argus-manual33.service
+AP=argus-network-hostapd.service
+DHCP=argus-network-dnsmasq.service
+TIMER=argus-network-rollback.timer
+DIRECT=argus-network-direct.service
+STATE=/run/argus-network
+
+[[ $EUID == 0 ]] || { echo "Run via sudo." >&2; exit 1; }
+read -r WIFI < "$WIFI_FILE"
+[[ $WIFI =~ ^[a-zA-Z0-9_.-]+$ ]] || { echo "Invalid configured Wi-Fi interface." >&2; exit 1; }
+mkdir -p "$STATE"
+chmod 700 "$STATE"
+
+stop_manual() {
+    systemctl stop "$MANUAL"
+    if systemctl is-active --quiet "$MANUAL"; then
+        echo "Manual controller did not stop." >&2
+        return 1
+    fi
+}
+
+stop_ap() {
+    systemctl stop "$DHCP" "$AP"
+    ip -4 route del 10.42.0.0/24 dev "$WIFI" 2>/dev/null || true
+    ip -4 addr flush dev "$WIFI" scope global
+}
+
+start_direct() {
+    stop_manual
+    systemctl stop "$TIMER"
+    rm -f "$STATE/pending" "$STATE/client-ready"
+    systemctl stop argus-wifi-test.service 2>/dev/null || true
+    if systemctl is-active --quiet argus-wifi-test.service; then
+        echo "Temporary Wi-Fi test service is still active." >&2
+        return 1
+    fi
+    for attempt in {1..30}; do
+        if ip link show dev "$WIFI" >/dev/null 2>&1 && nmcli device show "$WIFI" >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+    stop_ap
+    nmcli --wait 15 device disconnect "$WIFI" >/dev/null 2>&1 || true
+    nmcli --wait 15 device set "$WIFI" managed no
+    ip link set dev "$WIFI" up
+    ip -4 addr flush dev "$WIFI" scope global
+    ip -4 addr add 10.42.0.1/24 dev "$WIFI" noprefixroute
+    ip -4 route replace 10.42.0.0/24 dev "$WIFI" scope link src 10.42.0.1
+    systemctl start "$AP"
+    for attempt in {1..20}; do
+        if hostapd_cli -p /run/argus-hostapd -i "$WIFI" status | grep -qx "state=ENABLED"; then
+            systemctl start "$DHCP"
+            systemctl is-active --quiet "$DHCP"
+            systemctl start "$MANUAL"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Argus-Direct did not become ready; manual controller remains stopped." >&2
+    return 1
+}
+
+start_development() {
+    local client_uuid
+    read -r client_uuid < /etc/argus-network/client-uuid
+    stop_manual
+    rm -f "$STATE/client-ready"
+    touch "$STATE/pending"
+    # Arm a separate system timer before taking down the AP.
+    systemctl restart "$TIMER"
+    trap 'systemctl start --no-block "$DIRECT"' ERR
+    stop_ap
+    nmcli --wait 15 device set "$WIFI" managed yes
+    nmcli --wait 40 connection up uuid "$client_uuid" ifname "$WIFI"
+    [[ $(nmcli -g GENERAL.CON-UUID device show "$WIFI") == "$client_uuid" ]]
+    touch "$STATE/client-ready"
+    trap - ERR
+}
+
+confirm_client() {
+    local client_uuid
+    read -r client_uuid < /etc/argus-network/client-uuid
+    [[ -f "$STATE/pending" && -f "$STATE/client-ready" ]] || { echo "No ready transition to confirm." >&2; exit 1; }
+    systemctl is-active --quiet "$TIMER" || { echo "Rollback has already begun." >&2; exit 1; }
+    case "$(systemctl show -p ActiveState --value argus-network-rollback.service)" in
+        active|activating) echo "Rollback has already begun." >&2; exit 1 ;;
+    esac
+    [[ $(nmcli -g GENERAL.CON-UUID device show "$WIFI") == "$client_uuid" ]] || { echo "Trusted client connection is not active." >&2; exit 1; }
+    rm -f "$STATE/pending" "$STATE/client-ready"
+    systemctl stop "$TIMER"
+    echo "Development confirmed until next boot or direct command."
+}
+
+[[ $# == 1 ]] || { echo "Usage: argus-network {development|confirm|direct}" >&2; exit 2; }
+case "$1" in
+    development) systemctl start --no-block argus-network-development.service ;;
+    direct) systemctl start --no-block "$DIRECT" ;;
+    confirm|_direct|_development|_rollback)
+        exec 9>"$STATE/transition.lock"
+        flock -x 9
+        case "$1" in
+            confirm) confirm_client ;;
+            _direct) start_direct ;;
+            _development) start_development ;;
+            _rollback) if [[ -f "$STATE/pending" ]]; then start_direct; fi ;;
+        esac
+        ;;
+    *) echo "Unknown command: $1" >&2; exit 2 ;;
+esac

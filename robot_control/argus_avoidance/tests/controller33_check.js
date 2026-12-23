@@ -15,6 +15,7 @@ for(const match of html.matchAll(/ id="([^"]+)"/g)){
     addEventListener(event,fn){this.events[event]=fn;}};
 }
 elements.mode.value="manual";
+elements.speed.value="35";
 const sandbox={location:{protocol:"file:"},window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
   document:{getElementById:id=>elements[id],querySelectorAll:()=>[],addEventListener:noop},
   performance:{now:()=>100},setInterval:noop,setTimeout:noop,clearTimeout:noop,devicePixelRatio:1};
@@ -49,3 +50,14 @@ for(const id of ["stop","mode","stick"]) assert.equal(elements[id].hidden,true);
 sandbox.scan({source:"sectors",front:7.5,points:[[2.5,1.5,null],[7.5,1.4,null]]});
 assert.equal(elements.scanInfo.textContent,"2 sectors");
 console.log("PASS read-only preview hides motor controls and labels sector data");
+
+vm.runInContext('update({simulation:false,drive_enabled:true,max_manual_percent:100,mode:"stopped",available:["manual"],navigation:{state:"READY"},stop_confirmed:true,development_enabled:true})',sandbox);
+assert.equal(elements.development.disabled,false);
+elements.speed.value="100";
+elements.speed.oninput();
+assert.equal(String(sandbox.wheelMix(0,1,false)),"100,100");
+assert.equal(String(sandbox.wheelMix(1,0,false)),"100,-100");
+assert.equal(String(sandbox.wheelMix(0,1,true)),"35,35");
+elements.speed.value="0";
+assert.equal(String(sandbox.wheelMix(0,1,false)),"0,0");
+console.log("PASS manual speed, assisted limit and development availability");

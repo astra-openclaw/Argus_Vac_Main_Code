@@ -1,0 +1,12 @@
+[Unit]
+Description=Set up persistent Argus-Direct Wi-Fi
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/argus-network _direct
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

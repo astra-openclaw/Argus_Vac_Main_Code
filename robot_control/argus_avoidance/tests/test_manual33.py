@@ -1,0 +1,154 @@
+import threading
+import unittest
+
+from argus_avoidance.v33.manual import ManualControl
+
+
+class FakeMotor:
+    def __init__(self):
+        self.confirmed_stop = (10, 1)
+        self.identity = self.confirmed_stop
+        self.wheels = (0, 0)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.block = False
+        self.fail = False
+        self.drives = []
+
+    def stopped_identity(self):
+        return self.identity
+
+    def arm(self):
+        self.confirmed_stop = None
+        return self.identity
+
+    def drive(self, left, right):
+        self.drives.append((left, right))
+        self.entered.set()
+        if self.block:
+            if not self.release.wait(2):
+                raise RuntimeError("test drive blocked")
+        if self.fail:
+            raise OSError("drive ACK missing")
+        self.wheels = left, right
+
+    def stop(self):
+        self.wheels = (0, 0)
+        self.confirmed_stop = self.identity
+
+
+class TestManualControl(unittest.TestCase):
+    def setUp(self):
+        self.motor = FakeMotor()
+        self.now = 1.
+        self.launched = []
+        self.control = ManualControl(self.motor, True, lambda: self.launched.append(True),
+                                     clock=lambda: self.now)
+
+    def arm(self):
+        return self.control.request("/manual/arm", {"epoch": self.control.epoch})["session"]
+
+    def drive(self, session, seq=1, l=100, r=-100):
+        return self.control.request("/drive", dict(session=session, seq=seq, l=l, r=r))
+
+    def test_manual_only_and_lease(self):
+        state = self.control.state()
+        self.assertEqual(state["available"], ["manual"])
+        self.assertTrue(state["stop_confirmed"])
+        self.assertFalse(state["simulation"])
+        session = self.arm()
+        self.assertFalse(self.control.state()["stop_confirmed"])
+        self.drive(session)
+        self.assertEqual(self.motor.wheels, (100, -100))
+        self.now += .36
+        self.control.check()
+        self.assertEqual(self.motor.wheels, (0, 0))
+        self.assertTrue(self.control.state()["stop_confirmed"])
+        self.assertRaises(PermissionError, self.drive, session)
+
+    def test_no_other_mode_or_second_arm(self):
+        self.assertRaises(PermissionError, self.control.request, "/assist/arm", {})
+        self.arm()
+        self.assertRaises(PermissionError, self.arm)
+        self.assertRaises(PermissionError, self.control.request, "/network/development", {})
+
+    def test_invalid_input_stops(self):
+        session = self.arm()
+        self.assertRaises(ValueError, self.drive, session, 1, 101, 0)
+        self.assertTrue(self.control.state()["stop_confirmed"])
+
+    def test_stale_requests(self):
+        self.assertRaises(PermissionError, self.control.request, "/manual/arm",
+                          {"epoch": self.control.epoch}, self.now - .11)
+        epoch = self.control.epoch
+        self.control.request("/stop", {})
+        self.now += .01
+        self.assertRaises(PermissionError, self.control.request, "/manual/arm", {"epoch": epoch})
+
+    def test_ack_failure_latches(self):
+        session = self.arm()
+        self.motor.fail = True
+        self.assertRaises(OSError, self.drive, session)
+        self.assertEqual(self.control.state()["available"], [])
+        self.now += .01
+        self.control.request("/stop", {})
+        self.now += .01
+        self.assertRaises(PermissionError, self.arm)
+
+    def test_development_locks_authority(self):
+        state = self.control.request("/network/development", {})
+        self.assertEqual(self.launched, [True])
+        self.assertFalse(state["drive_enabled"])
+        self.assertRaises(PermissionError, self.arm)
+
+    def test_failed_switch_stays_stopped(self):
+        def reject():
+            raise OSError("sudo rejected")
+        self.control.launch = reject
+        self.assertRaises(OSError, self.control.request, "/network/development", {})
+        self.assertTrue(self.control.state()["stop_confirmed"])
+        self.assertEqual(self.control.state()["available"], ["manual"])
+
+    def test_development_requires_same_mega_identity(self):
+        self.motor.identity = (99, 2)
+        self.assertRaises(OSError, self.control.request, "/network/development", {})
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.control.state()["available"], [])
+
+    def test_stop_pending_during_drive(self):
+        session = self.arm()
+        self.motor.block = True
+        errors = []
+
+        def in_flight():
+            try:
+                self.drive(session)
+            except Exception as exc:
+                errors.append(exc)
+
+        drive = threading.Thread(target=in_flight)
+        drive.start()
+        self.assertTrue(self.motor.entered.wait(1))
+        stop = threading.Thread(target=self.control.request, args=("/stop", {}))
+        stop.start()
+        try:
+            # Let the Stop thread signal its intent before releasing the delayed ACK.
+            import time
+            deadline = time.monotonic() + 1
+            while not self.control._cancelled() and time.monotonic() < deadline:
+                threading.Event().wait(.001)
+            self.assertTrue(self.control._cancelled())
+        finally:
+            self.motor.release.set()
+            drive.join(2)
+            stop.join(2)
+        self.assertFalse(drive.is_alive())
+        self.assertFalse(stop.is_alive())
+        self.assertIsInstance(errors[0], PermissionError)
+        self.assertEqual(self.motor.wheels, (0, 0))
+        self.assertEqual(len(self.motor.drives), 1)
+        self.assertTrue(self.control.state()["stop_confirmed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

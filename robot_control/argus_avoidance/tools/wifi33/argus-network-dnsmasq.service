@@ -1,0 +1,7 @@
+[Unit]
+Description=Argus-Direct DHCP server
+
+[Service]
+Type=exec
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/argus-network/dnsmasq.conf
+Restart=on-failure

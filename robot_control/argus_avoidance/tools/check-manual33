@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Local read-only smoke test. Never print the bearer token."""
+import http.client
+import json
+from pathlib import Path
+import ssl
+import sys
+
+token = Path("private/pairing").read_text().strip()
+ctx = ssl.create_default_context(cafile="private/server.crt")
+
+def read(path):
+    con = http.client.HTTPSConnection("10.42.0.1", 8833, context=ctx, timeout=1)
+    try:
+        con.request("GET", path, headers={"Authorization": "Bearer " + token})
+        response = con.getresponse()
+        if response.status != 200:
+            raise ValueError(path)
+        return response.read()
+    finally:
+        con.close()
+
+try:
+    state = json.loads(read("/state"))
+    if not (state["stop_confirmed"] and state["available"] == ["manual"]
+            and state["max_manual_percent"] == 100 and state["development_enabled"]):
+        sys.exit("Manual controller not ready")
+    if not read("/camera/1080").startswith(b"\xff\xd8"):
+        sys.exit("No camera JPEG")
+    if not json.loads(read("/points"))["points"]:
+        sys.exit("No raw returns")
+    print("PASS stopped, manual 100%, camera, raw LiDAR")
+except (OSError, ValueError, http.client.HTTPException):
+    sys.exit(1)

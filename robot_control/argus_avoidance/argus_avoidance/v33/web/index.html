@@ -29,14 +29,16 @@
 <footer>
   <div id="stick" role="group" aria-label="Hold and drag to drive"><div id="knob"></div></div>
   <div class="modes"><select id="mode" aria-label="Drive mode"><option value="manual">Manual</option><option value="assist">Assisted</option><option value="follow">Line follow</option><option value="roam">Roam</option></select>
+  <label id="speedBox" for="speed">Speed <output id="percent">35%</output><input id="speed" type="range" min="0" max="100" step="1" value="35"></label>
   <output id="message" aria-live="polite">Drive locked</output></div>
   <button id="stop"><i></i>STOP</button>
 </footer>
 <dialog id="panel">
 <form method="dialog"><h2>Settings</h2><button aria-label="Close settings">×</button></form>
-<label for="profile">Video target</label><select id="profile"><option value="30">720p · 30 fps</option><option value="60">720p · 60 fps</option><option value="30">1080p · 30 fps</option><option value="30">480p · 30 fps</option></select>
+<label for="profile">Video target</label><select id="profile"><option value="30">Native · 30 fps</option><option value="60">720p · 60 fps</option><option value="30">720p · 30 fps</option><option value="30">480p · 30 fps</option></select>
 <p>Resolution depends on the camera source. Slow links reduce the refresh rate.</p>
 <h2>Diagnostics</h2><pre id="diag"></pre>
+<button id="development" hidden disabled>Switch to Development Mode</button><p id="networkNote" role="status"></p>
 <button id="unpair">Disconnect</button>
 </dialog>
 <dialog id="pair"><h2>Connect to Argus</h2>

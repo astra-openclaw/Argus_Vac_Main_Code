@@ -15,7 +15,7 @@ async function api(path, data, timeout=600) {
       headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
       body:data?JSON.stringify(data):undefined,signal:abort.signal});
     if (!response.ok) throw Error("Request failed "+response.status);
-    return path.startsWith("/camera/")?response:await response.json();
+    return path.startsWith("/camera/")?{headers:response.headers,body:await response.blob()}:await response.json();
   } finally {clearTimeout(timer);}
 }
 function surface(canvas) {
@@ -73,21 +73,38 @@ function demoCamera(){
   g.fillText("CAMERA TEST PATTERN",x,h*.5);
   $("cameraNote").hidden=true;$("videoInfo").textContent="Simulated";
 }
+let switching=false, stopUnknown=false, revision=0;
 function update(s){
   connected=true;statusData=s;simulated=s.simulation;
-  if(s.navigation.state==="PREVIEW"){
-    $("stick").hidden=$("stop").hidden=$("mode").hidden=true;
-    $("points").setAttribute("aria-label","Nearest measured range per sector, forward up");
-    $("message").textContent="Read-only · No motor controls";
-  }
-  $("link").textContent=simulated?"Simulation":"Motor-off preview";
-  $("message").textContent=s.navigation.state==="PREVIEW"?"Read-only · No motor controls":active?"Simulated drive":simulated?"Drive simulated":"Drive locked";
-  $("diag").textContent=["Mode   "+s.mode,"Nav    "+s.navigation.state,
-    s.navigation.reason||s.reason,"Output disabled"].join("\n");
+  const preview=s.navigation.state==="PREVIEW", live=!!s.drive_enabled&&!simulated;
+  $("stick").hidden=$("stop").hidden=$("mode").hidden=$("speedBox").hidden=preview;
+  if(preview)$("points").setAttribute("aria-label","Nearest measured range per sector, forward up");
+  $("link").textContent=simulated?"Simulation":preview?"Motor-off preview":live?"Manual · USB":"Drive locked";
+  $("message").textContent=pendingStop?"Stopping…":stopUnknown?"Stop unconfirmed":
+    switching?"Switching Wi-Fi…":preview?"Read-only · No motor controls":
+    simulated?(active?"Simulated drive":"Drive simulated"):
+    live?(s.stop_confirmed?"Stopped · Unassisted":s.reason):s.reason||"Drive locked";
+  $("diag").textContent=["Mode   "+s.mode,"LiDAR  "+s.navigation.state,
+    s.navigation.reason||s.reason,live?"Manual · No obstacle guard":"Output disabled"].join("\n");
+  $("development").hidden=!s.development_enabled;
+  $("development").disabled=!!active||pendingStop||stopUnknown||!s.stop_confirmed||switching;
   for(const opt of $("mode").options) opt.disabled=!s.available.includes(opt.value);
-  $("stick").setAttribute("aria-disabled",!s.available.includes($("mode").value));
+  $("stick").setAttribute("aria-disabled",switching||pendingStop||stopUnknown||!s.available.includes($("mode").value));
   if(simulated){demoCamera();demoScan();}
 }
+$("development").onclick=async()=>{
+  if(active||switching||pendingStop||stopUnknown||!connected||!statusData?.stop_confirmed)return;
+  if(!window.confirm("Disconnect Argus-Direct and join the saved Wi-Fi? Confirm via SSH within 120 seconds."))return;
+  switching=true;revision++;update(statusData);
+  $("networkNote").textContent="Switch requested. Confirm from your PC over SSH.";
+  try{update(await api("/network/development",{},3000));}
+  catch{$("networkNote").textContent="Switch unconfirmed. Check Wi-Fi and reconnect after rollback.";}
+  finally{switching=false;poll();}
+};
+$("speed").oninput=()=>{
+  if(active)stop();
+  $("percent").textContent=$("speed").value+"%";
+};
 function offline(){
   connected=false;$("link").textContent="Disconnected";
   $("message").textContent="Drive locked";
@@ -96,9 +113,10 @@ function offline(){
 }
 async function poll(){
   if(file) return;
-  if(!token||polling) return;
+  if(!token||polling||switching||pendingStop) return;
+  const version=revision;
   polling=true;
-  try{const state=await api("/state");if(token)update(state);}catch{offline();}
+  try{const state=await api("/state");if(token&&version===revision)update(state);}catch{if(version===revision)offline();}
   finally{polling=false;}
 }
 async function lidar(){
@@ -111,15 +129,17 @@ async function video(){
   const now=performance.now(), target=Number($("profile").value);
   if(connected&&!simulated&&!document.hidden){
     try{
-      const limit=[720,720,1080,480][$("profile").selectedIndex];
+      const limit=[1080,720,720,480][$("profile").selectedIndex];
       const res=await api("/camera/"+(slow?480:limit),null,450), grab=res.headers.get("X-Grab");
-      const blob=await res.blob();
+      const blob=res.body;
       const elapsed=performance.now()-now;
       if(elapsed>120){slow=true;fastFrames=0;}
       else if(slow && elapsed<45 && ++fastFrames>=60){slow=false;fastFrames=0;}
       if(connected && grab && grab!==capture && performance.now()-now<400){
         const url=URL.createObjectURL(blob),img=$("frame");
         img.src=url;
+        try{await img.decode();}catch{URL.revokeObjectURL(url);throw Error("Frame decode failed");}
+        if(performance.now()-now>=400){URL.revokeObjectURL(url);img.hidden=true;throw Error("Late frame");}
         if(frameUrl)URL.revokeObjectURL(frameUrl);
         frameUrl=url;capture=grab;lastTime=performance.now();
         img.hidden=false;$("cameraNote").hidden=true;
@@ -144,8 +164,8 @@ setInterval(()=>{
 },100);
 
 function wheelMix(x,y,assisted){
-  const left=y+x,right=y-x, k=35/Math.max(1,Math.abs(left),Math.abs(right));
-  return [left,right].map(v=>Math.round(Math.max(assisted?0:-35,v*k)));
+  const left=y+x,right=y-x, limit=assisted?35:Math.min(statusData?.max_manual_percent??(file?100:35),Math.max(0,Number($("speed").value)||0)), k=limit/Math.max(1,Math.abs(left),Math.abs(right));
+  return [left,right].map(v=>Math.round(Math.max(assisted?0:-limit,v*k)));
 }
 function move(e){
   if(!active||active.id!==e.pointerId)return;
@@ -159,6 +179,7 @@ async function drive(a){
   if(a!==active)return;
   try{
     const [l,r]=a.wheels;
+    if(!simulated&&(!lastTime||performance.now()-lastTime>500))return stop();
     if(!file)await api("/drive",{session:a.session,seq:++a.seq,l,r},180);
     if(a===active)a.timer=setTimeout(()=>drive(a),80);
   }catch{if(a===active)stop();}
@@ -169,16 +190,23 @@ async function stop(){
     if($("stick").hasPointerCapture?.(id))$("stick").releasePointerCapture(id);
   }
   active=null;$("knob").style.transform="";
-  $("message").textContent="Stopped";
-  if(file||!token||pendingStop)return;
-  pendingStop=true;
-  try{await api("/stop",{},350);await poll();}catch{offline();$("message").textContent="Stop unconfirmed";}
-  finally{pendingStop=false;}
+  if(file){$("message").textContent="Stopped";return;}
+  if(!token||pendingStop)return;
+  pendingStop=true;revision++;
+  $("message").textContent="Stopping…";
+  try{
+    const reply=await api("/stop",{},800);
+    if(!simulated && reply.stop_confirmed!==true)throw Error("Unconfirmed");
+    stopUnknown=false;
+    $("message").textContent="Stopped";
+  }catch{stopUnknown=true;offline();$("message").textContent="Stop unconfirmed";}
+  finally{pendingStop=false;poll();}
 }
 $("stick").onpointerdown=async e=>{
   const mode=$("mode").value;
-  if(!connected||pendingStop||active||!e.isPrimary||!statusData.available.includes(mode))return;
-  if(e.button>0)return;
+  if(!connected||switching||stopUnknown||pendingStop||active||!e.isPrimary||!statusData.available.includes(mode))return;
+  if(e.button>0||document.hidden)return;
+  if(!simulated&&(!lastTime||performance.now()-lastTime>500)){ $("message").textContent="Waiting for video";return; }
   if(e.cancelable)e.preventDefault();
   try{$("stick").setPointerCapture(e.pointerId);}catch{return;}
   const a=active={id:e.pointerId,mode,seq:0};move(e);

@@ -1,0 +1,7 @@
+[Unit]
+Description=Argus-Direct access point
+
+[Service]
+Type=exec
+ExecStart=/usr/sbin/hostapd /etc/argus-network/hostapd.conf
+Restart=on-failure

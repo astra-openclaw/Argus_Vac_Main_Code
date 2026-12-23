@@ -1,0 +1,7 @@
+[Unit]
+Description=Switch Argus Wi-Fi to the saved development client
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/argus-network _development
+TimeoutStartSec=90

@@ -1,0 +1,7 @@
+[Unit]
+Description=Return to Argus-Direct after 120 seconds
+
+[Timer]
+OnActiveSec=120s
+AccuracySec=1s
+Unit=argus-network-rollback.service

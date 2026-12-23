@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+[[ $EUID == 0 && $# == 2 ]] || { echo "Usage: sudo bash install-wifi <trusted-client-profile-UUID> <manual-service-user>" >&2; exit 2; }
+CLIENT_UUID=${1,,}
+MANUAL_USER=$2
+SOURCE=$(cd -- "$(dirname -- "$0")" && pwd)
+[[ $CLIENT_UUID =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] || { echo "Supply the saved client profile UUID." >&2; exit 2; }
+[[ $MANUAL_USER =~ ^[a-z_][a-z0-9_-]*$ && $MANUAL_USER != root ]] || { echo "Supply an unprivileged manual service user." >&2; exit 2; }
+id "$MANUAL_USER" >/dev/null
+for command in nmcli ip hostapd hostapd_cli dnsmasq visudo flock systemctl; do
+    command -v "$command" >/dev/null || { echo "Missing required command: $command" >&2; exit 1; }
+done
+[[ $(nmcli -g connection.type connection show uuid "$CLIENT_UUID") == 802-11-wireless ]] || { echo "Trusted profile must be a Wi-Fi client." >&2; exit 1; }
+MODE=$(nmcli -g 802-11-wireless.mode connection show uuid "$CLIENT_UUID")
+[[ -z $MODE || $MODE == infrastructure ]] || { echo "Trusted profile must use infrastructure mode." >&2; exit 1; }
+[[ $(systemctl show -p User --value argus-manual33.service) == "$MANUAL_USER" ]] || { echo "Install the manual service with the specified User first." >&2; exit 1; }
+mapfile -t WIFI_DEVICES < <(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi" {print $1}')
+[[ ${#WIFI_DEVICES[@]} == 1 ]] || { echo "Expected exactly one NetworkManager Wi-Fi device." >&2; exit 1; }
+WIFI=${WIFI_DEVICES[0]}
+[[ $WIFI =~ ^[a-zA-Z0-9_.-]+$ ]]
+ip link show dev "$WIFI" >/dev/null
+
+# Do not print the existing password or pass it to a child process.
+PSK=$(nmcli --show-secrets --escape no -g 802-11-wireless-security.psk connection show Argus-Local)
+if [[ $PSK =~ ^[[:xdigit:]]{64}$ ]]; then
+    KEY_NAME=wpa_psk
+elif [[ ${#PSK} -ge 8 && ${#PSK} -le 63 && $PSK =~ ^[[:print:]]+$ ]]; then
+    KEY_NAME=wpa_passphrase
+else
+    echo "Argus-Local does not have a valid saved WPA2 password." >&2
+    exit 1
+fi
+
+umask 077
+STAGE=$(mktemp -d)
+trap 'rm -rf -- "$STAGE"' EXIT
+cat >"$STAGE/hostapd.conf" <<EOF
+interface=$WIFI
+driver=nl80211
+ssid=Argus-Direct
+hw_mode=g
+channel=6
+auth_algs=1
+wpa=2
+wpa_key_mgmt=WPA-PSK
+rsn_pairwise=CCMP
+$KEY_NAME=$PSK
+ctrl_interface=/run/argus-hostapd
+EOF
+unset PSK
+cat >"$STAGE/dnsmasq.conf" <<EOF
+interface=$WIFI
+bind-interfaces
+port=0
+dhcp-range=10.42.0.20,10.42.0.90,255.255.255.0,12h
+dhcp-option=option:router
+dhcp-option=option:dns-server
+user=nobody
+group=nogroup
+dhcp-leasefile=/var/lib/argus-network/dnsmasq.leases
+EOF
+printf "%s\n" "$CLIENT_UUID" >"$STAGE/client-uuid"
+printf "%s\n" "$WIFI" >"$STAGE/wifi-device"
+printf "%s ALL=(root) NOPASSWD: /usr/local/sbin/argus-network development\n" "$MANUAL_USER" >"$STAGE/argus-network"
+visudo -cf "$STAGE/argus-network"
+dnsmasq --test --conf-file="$STAGE/dnsmasq.conf"
+
+UNITS=(argus-network-direct.service argus-network-development.service argus-network-rollback.service argus-network-rollback.timer argus-network-hostapd.service argus-network-dnsmasq.service)
+for unit in "${UNITS[@]}"; do
+    [[ -f "$SOURCE/$unit" ]]
+done
+[[ -f "$SOURCE/argus-network" ]]
+install -d -m 0700 /etc/argus-network /var/backups/argus-network
+install -d -o nobody -g nogroup -m 0700 /var/lib/argus-network
+BACKUP=$(mktemp -d /var/backups/argus-network/install.XXXXXXXX)
+for old in /usr/local/sbin/argus-network /etc/argus-network/{hostapd.conf,dnsmasq.conf,client-uuid,wifi-device} /etc/sudoers.d/argus-network; do
+    if [[ -e $old ]]; then cp -a --parents "$old" "$BACKUP"; fi
+done
+for unit in "${UNITS[@]}"; do
+    old=/etc/systemd/system/$unit
+    if [[ -e $old ]]; then cp -a --parents "$old" "$BACKUP"; fi
+done
+
+install -o root -g root -m 0600 "$STAGE/hostapd.conf" "$STAGE/dnsmasq.conf" "$STAGE/client-uuid" "$STAGE/wifi-device" /etc/argus-network/
+install -o root -g root -m 0755 "$SOURCE/argus-network" /usr/local/sbin/argus-network
+install -o root -g root -m 0440 "$STAGE/argus-network" /etc/sudoers.d/argus-network
+for unit in "${UNITS[@]}"; do
+    install -o root -g root -m 0644 "$SOURCE/$unit" /etc/systemd/system/
+done
+systemctl daemon-reload
+# The access point transition owns manual service startup.
+if systemctl is-enabled --quiet argus-manual33.service; then systemctl disable argus-manual33.service; fi
+if systemctl is-enabled --quiet argus-wifi-test.service; then systemctl disable argus-wifi-test.service; fi
+systemctl enable argus-network-direct.service
+echo "Installed Argus-Direct. Existing files backed up at $BACKUP."
+echo "To activate after confirming the robot is stopped: sudo /usr/local/sbin/argus-network direct"

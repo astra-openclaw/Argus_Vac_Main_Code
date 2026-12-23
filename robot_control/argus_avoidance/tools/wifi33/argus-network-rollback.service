@@ -1,0 +1,7 @@
+[Unit]
+Description=Restore Argus-Direct after an unconfirmed transition
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/argus-network _rollback
+TimeoutStartSec=120

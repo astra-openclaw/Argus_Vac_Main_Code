@@ -1,0 +1,14 @@
+[Unit]
+Description=Argus manual USB controller and live views
+After=argus-camera.service argus-bridge.service
+Requires=argus-camera.service
+Conflicts=argus-bridge.service
+
+[Service]
+Type=exec
+User=orangepi
+WorkingDirectory=/home/orangepi/argus/manual33
+ExecStart=/home/orangepi/argus/v3-test/.venv/bin/python -B -m argus_avoidance.v33.manual --profile /home/orangepi/argus/avoidance/.state/roam.json --cert private/server.crt --key private/server.key --token-file private/pairing --mega /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 --allow-development
+KillSignal=SIGINT
+TimeoutStopSec=5
+UMask=0077

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Run from an Ethernet SSH session as orangepi, with the motor supply disconnected.
+set -euo pipefail
+export LC_ALL=C
+cd /home/orangepi/argus/manual33
+[[ $(id -un) == orangepi ]]
+py=/home/orangepi/argus/v3-test/.venv/bin/python
+systemctl is-active --quiet argus-camera.service
+if systemctl is-active --quiet argus-manual33.service; then
+    echo "Controller already active. Stop it before setup."
+    exit 1
+fi
+read -rp "Motor power disconnected and ESP32 disconnected from Mega? Type YES: " answer
+[[ $answer == YES ]] || exit 1
+openssl x509 -in private/server.crt -noout -checkend 3600
+"$py" -B - <<'PY'
+import time, json, ssl
+from pathlib import Path
+from argus_avoidance.v33.manual import ManualMega
+ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain("private/server.crt", "private/server.key")
+assert len(Path("private/pairing").read_text().strip()) >= 32
+p = json.loads(Path("../avoidance/.state/roam.json").read_text())
+assert Path(p["lidar"]).exists(), "LiDAR unavailable"
+m = ManualMega("/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0")
+try:
+    time.sleep(3)
+    m.stop()
+    if m.stopped_identity() != m.confirmed_stop:
+        raise RuntimeError("Mega identity changed")
+    print("Mega confirmed stopped")
+finally:
+    m.close()
+PY
+sudo -v
+sudo systemctl stop argus-wifi-test.service 2>/dev/null || true
+mapfile -t radios < <(nmcli -t -f DEVICE,TYPE device | awk -F: '$2=="wifi" {print $1}')
+[[ ${#radios[@]} == 1 ]]
+wifi=${radios[0]}
+sudo nmcli device set "$wifi" managed yes
+read -rp "Name of the trusted Wi-Fi your PC uses: " home
+[[ -n $home ]]
+if nmcli connection show Argus-Development >/dev/null 2>&1 &&
+   [[ $(nmcli -e no -g 802-11-wireless.ssid connection show Argus-Development) == "$home" ]]; then
+    sudo nmcli --ask --wait 45 connection up Argus-Development ifname "$wifi"
+else
+    sudo nmcli --ask --wait 45 device wifi connect "$home" ifname "$wifi" name Argus-Development
+fi
+uuid=$(nmcli -g GENERAL.CON-UUID device show "$wifi")
+[[ -n $uuid && $uuid != -- ]]
+sudo nmcli connection modify uuid "$uuid" connection.autoconnect no
+ip=$(nmcli -g IP4.ADDRESS device show "$wifi" | head -1 | cut -d/ -f1)
+[[ -n $ip && $ip != 10.42.0.* ]]
+echo "Development IP $ip. Keep this address for SSH. Ethernet stays connected."
+sudo install -m 644 systemd/argus-manual33.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo bash tools/wifi33/install-wifi "$uuid" orangepi
+systemctl --user stop argus-camera-preview33.service 2>/dev/null || true
+sudo systemctl disable --now argus-bridge.service
+sudo systemctl start argus-network-direct.service
+for attempt in {1..25}; do
+    if "$py" -B tools/check-manual33; then
+        echo 'Join Argus-Direct and open https://10.42.0.1:8833/'
+        echo 'View your existing private key locally with cat ~/argus/manual33/private/pairing'
+        exit 0
+    fi
+    sleep 1
+done
+echo "Controller check failed. Keep motors off. Check camera, LiDAR and Mega."
+exit 1
