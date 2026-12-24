@@ -37,10 +37,9 @@ def axes(poly):
         yield (d-b)/n, (a-c)/n
 
 
-def separation(poly, normals, u, v, r):
+def separation(poly, normals, u, v, r, h=math.pi/72):
     # The unknown region is the whole 5-degree wedge from the near
     # chord out to infinity. Strict separation on any axis suffices.
-    h = math.pi/72
     ch,sh = math.cos(h),math.sin(h)
     def support(x,y):
         return max(x*a+y*b for a,b in poly)
@@ -54,37 +53,71 @@ def separation(poly, normals, u, v, r):
     return gap
 
 
+def covers_profile(name, poly):
+    """Every supporting half-plane must include the expected component."""
+    if name not in ('body', 'left', 'right'):
+        return True
+    for (a,b),(x,y) in zip(poly, axes(poly)):
+        if name == 'body':
+            required = -.080*x + .150
+        else:
+            side = 1 if name == 'left' else -1
+            required = -.080*x + .040*abs(x) + .1675*side*y + .0175*abs(y)
+        if a*x + b*y < required - 1e-12:
+            return False
+    return True
+
+
+def heading_sector(yaw):
+    """Include observed normals and nominal mount plus 1 degree study buffer.
+
+    This is a stress interval, not a calibrated confidence bound. Include
+    the supplied scan heading even if it lies outside the reference range.
+    """
+    yaw = math.remainder(yaw, math.tau)
+    lo = min(math.radians(-6.53), yaw) - math.radians(1)
+    hi = max(math.radians(7.5), yaw) + math.radians(1)
+    return (lo+hi)/2, math.pi/72 + (hi-lo)/2
+
+
 def analyze(scan, parts, axle, *, now, travel=.40, margin=.04):
     """Single offline comparison, never motion authorization.
 
     Caller must independently validate physical measurements, scan sequence
     and provenance. travel includes the full stopping horizon.
     """
-    if not parts or set(parts) != {'body','left','right','caster','extras'}:
+    if not isinstance(parts, dict) or set(parts) != {'body','left','right','caster','extras'}:
         return Result('missing_outline')
     finite = lambda v: type(v) in (int,float) and math.isfinite(v)
     if (not all(finite(v) for v in (now,scan.received_at,scan.angle_min,
             scan.angle_increment,scan.sensor_yaw,scan.sensor_x,scan.sensor_y,
             travel,margin)) or not 0 <= now-scan.received_at <= .30
-            or len(scan.ranges)!=72 or not all(finite(r) and .05<=r<=12 for r in scan.ranges)
+            or not isinstance(scan.ranges,(tuple,list)) or len(scan.ranges)!=72 or not all(finite(r) and .05<=r<=12 for r in scan.ranges)
             or abs(scan.angle_min+math.pi/72)>1e-12
             or abs(scan.angle_increment+math.pi/36)>1e-12
             or travel < .40 or margin < .04):
         return Result('invalid_scan_or_limits')
-    if (len(axle)!=2 or not all(finite(v) for v in axle)
+    if (not isinstance(axle,(tuple,list)) or len(axle)!=2 or not all(finite(v) for v in axle)
             or not math.isclose(axle[0],-scan.sensor_x,abs_tol=1e-9)
             or not math.isclose(axle[1],-scan.sensor_y,abs_tol=1e-9)):
         return Result('pose_mismatch')
+    if not (abs(axle[0]+.08) <= 1e-9 and abs(axle[1]) <= 1e-9):
+        return Result('pose_mismatch')
+    yaw, half = heading_sector(scan.sensor_yaw)
+    if half >= math.pi/2:
+        return Result('heading_uncertain')
     shapes = []
     for name,points in parts.items():
         if name=='extras' and points==[]:
             continue
-        if not points or not all(len(p)==2 and all(finite(v) and abs(v)<1 for v in p)
+        if not isinstance(points,(list,tuple)) or not points or not all(isinstance(p,(list,tuple)) and len(p)==2 and all(finite(v) and abs(v)<1 for v in p)
                                  for p in points):
             return Result('invalid_outline')
         poly = hull(tuple(p) for p in points)
         if len(poly)<3:
             return Result('invalid_outline')
+        if not covers_profile(name, poly):
+            return Result('undersized_outline')
         shapes.append(poly)
     all_points = sum(shapes,[])
     if (max(x for x,y in all_points)<.070 or
@@ -97,13 +130,13 @@ def analyze(scan, parts, axle, *, now, travel=.40, margin=.04):
     radius = max(math.dist(p,axle) for p in all_points)
     gap = start = end = math.inf
     for i,r in enumerate(scan.ranges):
-        a = scan.sensor_yaw+scan.angle_min+i*scan.angle_increment
+        a = yaw+scan.angle_min+i*scan.angle_increment
         u,v = math.cos(a),math.sin(a)
         for poly,normals in prepared:
-            gap = min(gap,separation(poly,normals,u,v,r))
+            gap = min(gap,separation(poly,normals,u,v,r,half))
         for offset in (0,travel):
             center = [(axle[0]+offset,axle[1])]
-            reserve = separation(center,[],u,v,r)-radius-margin
+            reserve = separation(center,[],u,v,r,half)-radius-margin
             if offset:
                 end = min(end,reserve)
             else:
@@ -136,3 +169,23 @@ def argus_study_outline():
     # containment region. Replace with actual swivel envelope when known.
     return dict(body=deck, left=tire(1), right=tire(-1),
                 caster=deck.copy(), extras=[])
+
+
+def reviewed_candidate(scan, parts, axle, *, now, measured_outline=False,
+                       verified_heading=False, fresh_sequence=False,
+                       observed_bins=None, travel=.40, margin=.04):
+    """Strict advisory entry. Unknown evidence is not an empty scene.
+
+    The caller supplies independent measurement checks and pre-imputation
+    per-bin return counts. No result here authorizes powered operation.
+    """
+    if measured_outline is not True:
+        return Result('outline_unverified')
+    if verified_heading is not True:
+        return Result('heading_unverified')
+    if (fresh_sequence is not True or not isinstance(observed_bins, (list,tuple))
+            or len(observed_bins) != 72
+            or not all(type(n) is int and n > 0 for n in observed_bins)
+            or sum(observed_bins) < 100):
+        return Result('scan_unverified')
+    return analyze(scan, parts, axle, now=now, travel=travel, margin=margin)
