@@ -2,6 +2,8 @@
 import argparse
 import json
 import math
+import os
+import select
 from pathlib import Path
 import secrets
 import ssl
@@ -34,7 +36,22 @@ class ManualMega(Mega):
     """Do not send a new motion frame when a Stop is already queued."""
     cancelled = staticmethod(lambda: False)
 
+    def link_current(self):
+        """No serial traffic. A recycled tty name is not the original device."""
+        try:
+            fd = self.port.fileno()
+            held = os.fstat(fd)
+            current = os.stat(self.port.port)
+            poller = select.poll()
+            poller.register(fd, 0)  # Always reports HUP, ERR and NVAL.
+            return (held.st_nlink > 0 and os.path.samestat(held, current)
+                    and held.st_rdev == current.st_rdev and not poller.poll(0))
+        except (OSError, ValueError, TypeError, AttributeError):
+            return False
+
     def _request(self, command, *args, **kwargs):
+        if command in ("A", "D") and not self.link_current():
+            raise MegaError("Mega USB device changed")
         if command in ("A", "D") and self.cancelled():
             raise MotionCancelled("Stop pending")
         return super()._request(command, *args, **kwargs)
@@ -67,6 +84,7 @@ class ManualControl:
         self.locked = False
         self.reason = "Ready for manual control"
         self.motor.cancelled = self._cancelled
+        self.link_lost = False
 
     def _cancelled(self):
         with self.stop_gate:
@@ -82,7 +100,8 @@ class ManualControl:
             if self.motor.confirmed_stop is None:
                 raise OSError("Stop not confirmed")
         except Exception:
-            self.fault = "Stop unconfirmed. Check Mega connection."
+            if not self.link_lost:
+                self.fault = "Stop unconfirmed. Check Mega connection."
             raise
 
     def _expired(self):
@@ -90,14 +109,28 @@ class ManualControl:
 
     def check(self):
         with self.lock:
+            if (not self.link_lost and isinstance(self.motor, ManualMega)
+                    and not self.motor.link_current()):
+                # Never follow the new port or resume an existing session.
+                self.link_lost = True
+                self.fault = "Mega USB lost. Isolate drive power and restart controller."
+                if self.session is not None:
+                    try:
+                        self._stop(self.fault)  # Original descriptor only.
+                    except Exception:
+                        self.fault = "Mega USB lost. Stop unconfirmed. Isolate drive power and restart controller."
+                else:
+                    self.epoch = (self.epoch + 1) & 0xffffffff
+                self.motor.confirmed_stop = None
             if self._expired():
                 self._stop("Lease expired")
 
     def _state(self):
-        stopped = (self.session is None and self.motor.confirmed_stop is not None
+        stopped = (not self.link_lost and self.session is None and self.motor.confirmed_stop is not None
                    and not self._cancelled())
         available = not (self.fault or self.locked or self._cancelled())
-        return dict(mode="manual" if self.session else "stopped", epoch=self.epoch,
+        mode = "disconnected" if self.link_lost else ("manual" if self.session else "stopped")
+        return dict(mode=mode, epoch=self.epoch, usb_lost=self.link_lost,
                     reason=self.fault or self.reason, left=self.left, right=self.right,
                     lease_ms=350, max_manual_percent=100, max_auto_percent=0,
                     available=["manual"] if available else [], simulation=False,
