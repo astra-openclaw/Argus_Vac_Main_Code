@@ -18,8 +18,25 @@ class Replay:
     def __init__(self):
         self.last = 0
         self.stopped = False
+        self._route = None
+        self._count = 0
 
     def compare(self, packet, elapsed_ms):
+        """Filter only the advisory. Never delay a veto or change drive status."""
+        previous, count, last = self._route, self._count, self.last
+        self._route, self._count = None, 0
+        report = self._classify(packet, elapsed_ms)
+        route = report.get('conservative')
+        if (route in ('ordinary_forward_candidate', 'straight_escape_candidate')
+                and report.get('sensitive') is False):
+            self._route = route
+            consecutive = previous == route and self.last == last + 1
+            self._count = min(3, count + 1) if consecutive else 1
+        report['agreement_count'] = self._count
+        report['stable_candidate'] = self._route if self._count == 3 else None
+        return report
+
+    def _classify(self, packet, elapsed_ms):
         report = {'status': 'hold', 'drive_enabled': False}
         if self.stopped:
             return dict(report, reason='recording_ended')

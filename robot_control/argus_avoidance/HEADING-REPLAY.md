@@ -19,3 +19,14 @@ A sensitive flag means a classification changed. Even unanimous single-angle
 results cannot override the continuous check. Every record reports hold and
 drive_enabled=false. The geometry comparison is for straight travel only;
 it does not verify braking, drift, heading, motion, terrain or timing on the Pi.
+
+## Decision stability
+
+Use stable_candidate for the filtered diagnostic, not the raw conservative
+label. Three adjacent C1 sequence numbers must give the same positive route
+under the full interval and all three individual headings. agreement_count
+saturates at 3. A different valid route or a gap starts at 1; a veto,
+invalid observation or disagreement drops to 0 immediately. A repeated
+or decreasing sequence or changed profile ends the recording. Sparse
+polling may therefore yield no stable candidate. This is not a timer,
+a live watchdog, or permission to move: silence supplies no new result.
