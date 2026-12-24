@@ -125,7 +125,8 @@ def _geometry(scan, parts, axle, travel, margin, yaw, half):
             return Result('invalid_outline')
         if not covers_profile(name, poly):
             return Result('undersized_outline')
-        shapes.append(poly)
+        if poly not in shapes:
+            shapes.append(poly)
     all_points = sum(shapes,[])
     if (max(x for x,y in all_points)<.070 or
             max(y for x,y in parts['left'])-min(y for x,y in parts['right'])<.370):
@@ -136,11 +137,16 @@ def _geometry(scan, parts, axle, travel, margin, yaw, half):
     prepared = [(p,list(axes(p))) for p in swept]
     radius = max(math.dist(p,axle) for p in all_points)
     gap = start = end = math.inf
-    for i,r in enumerate(scan.ranges):
+    # The radial chord term alone bounds separation from below.
+    # Visit close sectors first; skip only tests unable to lower a minimum.
+    reach = max(math.hypot(*point) for poly in swept for point in poly)
+    chord = math.cos(half)
+    for i,r in sorted(enumerate(scan.ranges), key=lambda pair: pair[1]):
         a = yaw+scan.angle_min+i*scan.angle_increment
         u,v = math.cos(a),math.sin(a)
-        for poly,normals in prepared:
-            gap = min(gap,separation(poly,normals,u,v,r,half))
+        if r*chord - reach <= gap + 1e-12:
+            for poly,normals in prepared:
+                gap = min(gap,separation(poly,normals,u,v,r,half))
         for offset in (0,travel):
             center = [(axle[0]+offset,axle[1])]
             reserve = separation(center,[],u,v,r,half)-radius-margin
