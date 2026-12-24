@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Motor-off C1 target check, on Pi from manual33/. Not a motion clearance test."""
+import http.client
+import json
+import math
+import ssl
+from collections import Counter
+import time
+
+
+def read(ctx):
+    con = http.client.HTTPSConnection("10.42.0.1", 8833, context=ctx, timeout=1)
+    try:
+        con.request("GET", "/points", headers={"X-Argus-Direct": "1"})
+        response = con.getresponse()
+        if response.status != 200:
+            raise ValueError(f"C1 unavailable: HTTP {response.status}")
+        return json.loads(response.read(262145))
+    finally:
+        con.close()
+
+
+def number(x):
+    return type(x) in (int, float) and math.isfinite(x)
+
+
+def inspect(packet, elapsed, last, expected):
+    seq, age, front = (packet[k] for k in ("sequence", "age_ms", "front"))
+    if type(seq) is not int or seq <= last:
+        raise ValueError("Duplicate or reset C1 sequence")
+    if type(age) is not int or age < 0 or age + .5 + elapsed*1000 > 300:
+        raise ValueError("Stale C1 data")
+    if not number(front) or (expected is not None and front != expected):
+        raise ValueError("Invalid or changed front angle")
+    points = []
+    for a, d, q in packet["points"]:
+        if not (number(a) and 0 <= a < 360 and number(d) and .05 <= d <= 12
+                and type(q) is int and 1 <= q <= 63):
+            raise ValueError("Malformed C1 point")
+        delta = (a-front+180) % 360-180
+        points.append((delta, d))
+    if len(points) < 3:
+        raise ValueError("Insufficient C1 points")
+    return seq, front, points
+
+
+def corridor(points, left, right, nose):
+    """Measured distances from C1 axis, metres. Sampled plane only."""
+    if not all(number(v) and 0 < v < 1 for v in (left, right, nose)):
+        raise ValueError("Check dimensions in metres")
+    seen = set()
+    for angle, distance in points:
+        if -90 <= angle < 90:
+            seen.add(int((angle+90)/5))
+            radians = math.radians(angle)
+            x, y = distance*math.cos(radians), distance*math.sin(radians)
+            if x <= nose+.4 and -left <= y <= right:
+                return "BLOCKED"
+    return "CLEAR" if len(seen) == 36 else "UNKNOWN"
+
+
+def trial(ctx, geometry, last, front, expected):
+    counts = Counter()
+    for _ in range(60):
+        start = time.monotonic()
+        packet = read(ctx)
+        last, front, points = inspect(packet, time.monotonic()-start, last, front)
+        result = corridor(points, *geometry)
+        counts[result] += 1
+        if result not in (expected, "UNKNOWN") or counts["UNKNOWN"] > 3:
+            raise ValueError(f"Expected {expected}, observed {dict(counts)} at sequence {last}")
+        time.sleep(.20)
+    print(dict(counts))
+    return last, front
+
+
+def main():
+    ctx = ssl.create_default_context(cafile="private/server.crt")
+    if input("Drive power disconnected and stationary? Type YES: ") != "YES":
+        raise ValueError("Motor isolation required")
+    geometry = tuple(float(input(f"C1 axis to {edge} in mm: "))/1000
+                     for edge in ("left edge", "right edge", "front edge"))
+    corridor([], *geometry)
+    last, front = 0, None
+    for setup, expected in (("Empty", "CLEAR"), ("Centre", "BLOCKED"),
+                            ("Overlap left edge", "BLOCKED"), ("Overlap right edge", "BLOCKED"),
+                            ("Outside left", "CLEAR"), ("Outside right", "CLEAR"),
+                            ("Empty again", "CLEAR")):
+        input(f"{setup}: box face 25 cm beyond nose when used. Press Enter: ")
+        time.sleep(.4)
+        last, front = trial(ctx, geometry, last, front, expected)
+    print("Sampled C1 plane only. No motion authorization.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, EOFError, ValueError, KeyError, TypeError, OverflowError,
+            http.client.HTTPException) as error:
+        raise SystemExit(f"UNKNOWN / TEST STOPPED: {error}")
