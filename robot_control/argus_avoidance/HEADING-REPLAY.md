@@ -30,3 +30,21 @@ invalid observation or disagreement drops to 0 immediately. A repeated
 or decreasing sequence or changed profile ends the recording. Sparse
 polling may therefore yield no stable candidate. This is not a timer,
 a live watchdog, or permission to move: silence supplies no new result.
+
+## Paired direction stability, 24 December
+
+The existing stable_candidate field remains the classification baseline.
+stable_direction is straight_only after three adjacent eligible sweeps,
+including a mix of ordinary forward and straight escape. Neither label
+authorizes a turn, drive or continuation without fresh clearance. Heading
+disagreement, conflict and bad inputs still veto immediately. A gap starts
+a new streak. Both outputs are offline studies only.
+
+One parked capture (38434–38483, 50 adjacent C1 sweeps over 5.00 s):
+2 stable by class, 13 by direction (2 shared, 11 additional, 37 neither).
+31 eligible; 15 sensitive escape labels and 4 clearance conflicts excluded.
+These are correlated samples, not driving success rates. Median centre
+range 2.557 m. Replaying isolated approximate hits against an otherwise
+3 m synthetic background: 303 mm at 111 degrees did not block; 262–264 mm
+at 125–126 degrees sufficed for a margin conflict. This does not establish
+physical contact. No calibration changes or motor commands.

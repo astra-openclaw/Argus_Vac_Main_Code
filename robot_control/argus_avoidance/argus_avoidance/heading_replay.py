@@ -20,11 +20,13 @@ class Replay:
         self.stopped = False
         self._route = None
         self._count = 0
+        self._straight = 0
 
     def compare(self, packet, elapsed_ms):
         """Filter only the advisory. Never delay a veto or change drive status."""
         previous, count, last = self._route, self._count, self.last
-        self._route, self._count = None, 0
+        prior_straight = self._straight
+        self._route, self._count, self._straight = None, 0, 0
         report = self._classify(packet, elapsed_ms)
         route = report.get('conservative')
         if (route in ('ordinary_forward_candidate', 'straight_escape_candidate')
@@ -32,6 +34,11 @@ class Replay:
             self._route = route
             consecutive = previous == route and self.last == last + 1
             self._count = min(3, count + 1) if consecutive else 1
+            # Same vetoes, adjacent sweeps and travel envelope as the baseline.
+            # Never inherit ordinary pivot permission across an escape.
+            self._straight = min(3, prior_straight + 1) if self.last == last + 1 else 1
+        report['direction_count'] = self._straight
+        report['stable_direction'] = 'straight_only' if self._straight == 3 else None
         report['agreement_count'] = self._count
         report['stable_candidate'] = self._route if self._count == 3 else None
         return report
