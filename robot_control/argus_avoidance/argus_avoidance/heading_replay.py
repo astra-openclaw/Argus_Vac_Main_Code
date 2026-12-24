@@ -21,10 +21,13 @@ class Replay:
         self._route = None
         self._count = 0
         self._straight = 0
+        self._consensus = 0
 
     def compare(self, packet, elapsed_ms):
         """Filter only the advisory. Never delay a veto or change drive status."""
         previous, count, last = self._route, self._count, self.last
+        prior_consensus = self._consensus
+        self._consensus = 0
         prior_straight = self._straight
         self._route, self._count, self._straight = None, 0, 0
         report = self._classify(packet, elapsed_ms)
@@ -37,6 +40,14 @@ class Replay:
             # Same vetoes, adjacent sweeps and travel envelope as the baseline.
             # Never inherit ordinary pivot permission across an escape.
             self._straight = min(3, prior_straight + 1) if self.last == last + 1 else 1
+        # Study only: all four checks must accept the identical straight path.
+        labels = report.get('single_angle', {})
+        eligible = ('ordinary_forward_candidate', 'straight_escape_candidate')
+        if (route in eligible and set(labels) == {'0.0','7.5','-5.74'}
+                and all(label in eligible for label in labels.values())):
+            self._consensus = min(3, prior_consensus + 1) if self.last == last + 1 else 1
+        report['consensus_count'] = self._consensus
+        report['consensus_direction'] = 'straight_only' if self._consensus == 3 else None
         report['direction_count'] = self._straight
         report['stable_direction'] = 'straight_only' if self._straight == 3 else None
         report['agreement_count'] = self._count
