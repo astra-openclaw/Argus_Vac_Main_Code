@@ -80,6 +80,10 @@ def heading_sector(yaw):
     return (lo+hi)/2, math.pi/72 + (hi-lo)/2
 
 
+def finite(v):
+    return type(v) in (int, float) and -math.inf < v < math.inf
+
+
 def analyze(scan, parts, axle, *, now, travel=.40, margin=.04):
     """Single offline comparison, never motion authorization.
 
@@ -88,7 +92,6 @@ def analyze(scan, parts, axle, *, now, travel=.40, margin=.04):
     """
     if not isinstance(parts, dict) or set(parts) != {'body','left','right','caster','extras'}:
         return Result('missing_outline')
-    finite = lambda v: type(v) in (int,float) and math.isfinite(v)
     if (not all(finite(v) for v in (now,scan.received_at,scan.angle_min,
             scan.angle_increment,scan.sensor_yaw,scan.sensor_x,scan.sensor_y,
             travel,margin)) or not 0 <= now-scan.received_at <= .30
@@ -106,6 +109,10 @@ def analyze(scan, parts, axle, *, now, travel=.40, margin=.04):
     yaw, half = heading_sector(scan.sensor_yaw)
     if half >= math.pi/2:
         return Result('heading_uncertain')
+    return _geometry(scan, parts, axle, travel, margin, yaw, half)
+
+
+def _geometry(scan, parts, axle, travel, margin, yaw, half):
     shapes = []
     for name,points in parts.items():
         if name=='extras' and points==[]:
