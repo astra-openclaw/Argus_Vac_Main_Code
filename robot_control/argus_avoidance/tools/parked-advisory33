@@ -1,0 +1,107 @@
+"""Parked Argus Direct route advisory. No motion client. Run from manual33 root."""
+from dataclasses import replace
+import http.client
+import json
+import math
+import ssl
+import time
+from collections import Counter
+from argus_avoidance.core import Scan
+from argus_avoidance.clearance_v2 import Envelope, clearance
+from argus_avoidance.pivot_v2 import pivot_gap
+from argus_avoidance.v3.relative import align, cloud
+
+# Provisional V2 body bounds retained, not measured motion limits.
+BODY = Envelope(.22, .18, .19, .04, .40)
+
+
+def choose(scan, angles):
+    """First feasible magnitude; also reserve pivot space along each exit."""
+    for degrees in angles:
+        scores = clearance(scan, BODY, left_deg=degrees, right_deg=degrees)
+        if scores['forward'] > 0 and pivot_gap(scan, BODY, .40) > 0:
+            return 'forward'
+        for key in sorted(('left','right'), key=scores.get, reverse=True):
+            if scores[key] <= 0:
+                continue
+            yaw = math.radians(degrees if key == 'left' else -degrees)
+            # Express the original scan origin and bearings in the exit frame.
+            c, s = math.cos(yaw), math.sin(yaw)
+            rotated = replace(scan, sensor_yaw=scan.sensor_yaw-yaw,
+                              sensor_x=c*scan.sensor_x+s*scan.sensor_y,
+                              sensor_y=c*scan.sensor_y-s*scan.sensor_x)
+            if pivot_gap(rotated, BODY, .40) > 0:
+                return key+str(degrees)
+    return 'blocked'
+
+
+def assess(packet, last, elapsed, now):
+    seq, age = packet['sequence'], packet['age_ms']
+    if (type(seq) is not int or seq <= last or type(age) is not int
+            or age < 0 or elapsed < 0 or age+.5+1000*elapsed > 300):
+        raise ValueError('freshness')
+    if packet['front'] != 7.5:
+        raise ValueError('profile')
+    bins = [math.inf]*72
+    for a, d, q in packet['points']:
+        if not (0 <= a < 360 and .05 <= d <= 12 and type(q) is int and 1 <= q <= 63):
+            raise ValueError('invalid')
+        i = int(a//5)
+        bins[i] = min(d, bins[i])
+    if len(packet['points']) < 100 or not all(map(math.isfinite, bins)):
+        raise ValueError('incomplete')
+    scan = Scan(tuple(bins), -math.pi/72, -math.tau/72, .05, 12, now,
+                .08, 0., math.radians(7.5))
+    choice = choose(scan, (15,30,45,90))
+    pts = cloud(bins, [5*i+2.5 for i in range(72)], (7.5, .08, 0.))
+    return choice, pts, scan
+
+
+def main():
+    ctx = ssl.create_default_context(cafile='private/server.crt')
+    choices, results = Counter(), Counter()
+    snapshots = []
+    start = time.monotonic()
+    prev, last = None, 0
+    for i in range(50):
+        time.sleep(max(0, start+.25*i-time.monotonic()))
+        t = time.monotonic()
+        if t-start > 16:
+            break
+        c = http.client.HTTPSConnection('10.42.0.1', 8833, context=ctx, timeout=1)
+        try:
+            c.request('GET','/points',headers={'X-Argus-Direct':'1'})
+            r = c.getresponse()
+            if r.status != 200:
+                raise SystemExit('HOLD: C1 unavailable')
+            p = json.loads(r.read(262145))
+        finally:
+            c.close()
+        now = time.monotonic()
+        try:
+            choice, points, scan = assess(p, last, now-t, now)
+        except ValueError as err:
+            results['hold:'+str(err)] += 1
+            prev = None
+            if str(err) != 'incomplete':
+                break
+        else:
+            snapshots.append(scan)
+            choices[choice] += 1
+            match = align(prev, points) if prev is not None else None
+            if p['age_ms']+.5+1000*(time.monotonic()-t) > 300:
+                results['hold:late'] += 1
+            elif match is None or match.pose is None:
+                results['hold:'+('initial' if match is None else match.reason)] += 1
+            elif math.hypot(*match.pose[:2]) > .012 or abs(match.pose[2]) > math.radians(.75):
+                results['hold:motion'] += 1
+            else:
+                results[choice] += 1
+            prev = points
+        last = p['sequence']
+    print('advisory only', round(time.monotonic()-start, 2), last, choices, results)
+    print('matched 90-only geometry', Counter(choose(scan, (90,)) for scan in snapshots))
+
+
+if __name__ == '__main__':
+    main()
