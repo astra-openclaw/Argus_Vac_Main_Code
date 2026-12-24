@@ -69,3 +69,13 @@ class Readiness(unittest.TestCase):
         self.reader.error = 'C1 protection stop'
         with self.assertRaisesRegex(RuntimeError,'protection'):
             self.feed(1,2,3)
+
+    def test_streak_after_three_seconds(self):
+        self.assertEqual(self.feed(*([None]*20), *range(-1,-11,-1), 11,12,13),13)
+        self.assertGreater(self.now,4.1)
+        self.assertEqual(self.reader.first_sweep_timeout,3.)
+
+    def test_wait_is_bounded_even_with_new_incomplete_sweeps(self):
+        with self.assertRaisesRegex(RuntimeError,'timeout'):
+            self.feed(*range(-1,-90,-1))
+        self.assertAlmostEqual(self.now,7.1,delta=.101)

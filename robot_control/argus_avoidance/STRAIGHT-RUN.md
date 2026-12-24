@@ -49,7 +49,7 @@ never ignore missing data during the run.
 ### Disarmed readiness before qualification
 
 After the original stopped-identity check and C1 startup, wait at most
-three seconds for three adjacent, fresh revolutions with camera and USB
+six seconds for three adjacent, fresh revolutions with camera and USB
 available, at least 100 valid returns, and all 72 sectors populated.
 Missing sectors are counted for diagnosis. A repeat never advances the
 streak. A gap, stale data or an incomplete sweep breaks it; a reader
@@ -60,3 +60,18 @@ The last readiness sequence is the handoff boundary. The trial has a new
 replay and needs three new adjacent eligible sweeps. A gap across the
 boundary aborts. No startup grace during the trial. No change to the
 300 ms scan limit, 500 ms run cap, clearance tests or zero-output barrier.
+
+
+### Startup timing evidence
+
+A 15-second C1-only capture on 24 December recorded 1 complete sweep out
+of 10 in the first three seconds and 120/120 in the following twelve.
+The first three-sweep streak ended at 3.19 s. This explains why the previous
+three-second readiness window can expire despite good steady-state data.
+The six-second budget applies only while disarmed. It does not change the
+three-second first-revolution watchdog, accept a missing sector, or allow a
+failed run to retry. The bench observer does not establish motor readiness.
+
+A separate six-second startup produced 0/11 complete sweeps in the first
+three seconds and 29/30 afterward. Its first three-sweep streak ended at
+3.31 s. Both observations used C1 only; the Mega was not opened.

@@ -94,11 +94,17 @@ def inactive(unit):
         timeout=1).strip() == 'inactive'
 
 
+# Separate from the C1 first-revolution watchdog and all motion deadlines.
+DISARMED_READY_SECONDS = 6.0
+
+
 def wait_disarmed(sensors, motor, *, clock=time.monotonic, sleep=time.sleep):
     """Require three adjacent complete revolutions before creating a trial."""
     if motor.session is not None or motor.confirmed_stop is None:
         raise MegaError('Disarmed Stop required')
-    deadline = clock() + sensors.reader.first_sweep_timeout
+    started = clock()
+    deadline = started + DISARMED_READY_SECONDS
+    checked = 0
     last = count = 0
     missing = Counter()
     issue = 'waiting for first sweep'
@@ -121,6 +127,7 @@ def wait_disarmed(sensors, motor, *, clock=time.monotonic, sleep=time.sleep):
                 if seq != last + 1:
                     count = 0
                 last = seq
+                checked += 1
                 # Discard all advisory votes. Only input validity matters here:
                 # detecting an obstacle is not a sensor failure.
                 result = Replay().compare(packet, 0.)
@@ -133,10 +140,11 @@ def wait_disarmed(sensors, motor, *, clock=time.monotonic, sleep=time.sleep):
                     count += 1
                     issue = f'{count}/3 consecutive complete'
                     if count == 3 and clock() < deadline:
-                        print('disarmed ready', last, 'missing bins', dict(missing))
+                        print('disarmed ready', last, 'checked', checked,
+                              'seconds', round(clock()-started, 3), 'missing bins', dict(missing))
                         return last
         sleep(.005)
-    raise RuntimeError(f'Disarmed readiness timeout: {issue}; missing bins: {dict(missing)}')
+    raise RuntimeError(f'Disarmed readiness timeout: {issue}; checked {checked}; missing bins: {dict(missing)}')
 
 
 def run():
