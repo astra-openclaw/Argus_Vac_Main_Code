@@ -1,11 +1,13 @@
 """One local, motor-supply-disconnected trial. No powered mode or web route."""
 import argparse
+from collections import Counter
 import os
 import json
 from pathlib import Path
 import subprocess
 import time
 
+from ..heading_replay import Replay
 from .control import Control
 from .manual import ManualMega, RawSensors
 from .mega import MegaError
@@ -92,6 +94,51 @@ def inactive(unit):
         timeout=1).strip() == 'inactive'
 
 
+def wait_disarmed(sensors, motor, *, clock=time.monotonic, sleep=time.sleep):
+    """Require three adjacent complete revolutions before creating a trial."""
+    if motor.session is not None or motor.confirmed_stop is None:
+        raise MegaError('Disarmed Stop required')
+    deadline = clock() + sensors.reader.first_sweep_timeout
+    last = count = 0
+    missing = Counter()
+    issue = 'waiting for first sweep'
+    while clock() < deadline:
+        if not motor.link_current() or motor.session is not None or motor.confirmed_stop is None:
+            raise MegaError('Disarmed USB ownership lost')
+        if sensors.reader.error:
+            raise RuntimeError(sensors.reader.error)
+        detail = sensors.reader.detail
+        try:
+            sensors.jpeg()
+            packet = points_packet(detail, 7.5, clock())
+        except OSError as error:
+            count, issue = 0, str(error)
+        else:
+            seq = packet['sequence']
+            if type(seq) is not int or seq <= 0 or seq < last:
+                raise RuntimeError('Invalid or reset sweep sequence')
+            if seq != last:
+                if seq != last + 1:
+                    count = 0
+                last = seq
+                # Discard all advisory votes. Only input validity matters here:
+                # detecting an obstacle is not a sensor failure.
+                result = Replay().compare(packet, 0.)
+                issue = result['reason']
+                missing.update(result.get('missing', ()))
+                if ('conservative' not in result or detail.sweep.nodes < 100
+                        or clock() - detail.sweep.started > .300):
+                    count = 0
+                else:
+                    count += 1
+                    issue = f'{count}/3 consecutive complete'
+                    if count == 3 and clock() < deadline:
+                        print('disarmed ready', last, 'missing bins', dict(missing))
+                        return last
+        sleep(.005)
+    raise RuntimeError(f'Disarmed readiness timeout: {issue}; missing bins: {dict(missing)}')
+
+
 def run():
     if not all(inactive(x) for x in ('argus-manual33.service','argus-bridge.service')):
         raise RuntimeError('Release manual and legacy ownership first')
@@ -125,18 +172,12 @@ def run():
             return None
         def healthy():
             return condition() is None
-        limit = time.monotonic()+sensors.reader.first_sweep_timeout
-        while not healthy() and time.monotonic()<limit:
-            if sensors.reader.error or not motor.link_current():
-                break
-            time.sleep(.02)
-        issue = condition()
-        if issue:
-            raise RuntimeError(issue)
+        last = wait_disarmed(sensors, motor)
+        if not healthy():
+            raise RuntimeError('Sensor lost during handoff')
         trial = Qualification(motor, healthy)
         print('preflight stopped',trial.status())
         first = time.monotonic()
-        last = sensors.reader.detail.sweep.sequence
         trial.readiness(healthy(),first)
         trial.start()
         while time.monotonic()-first < 2.1:
@@ -148,6 +189,9 @@ def run():
             t = time.monotonic()
             packet = points_packet(sensors.reader.detail, 7.5, t)
             if packet['sequence'] != last:
+                if packet['sequence'] != last + 1:
+                    trial.stop('sequence_gap')
+                    break
                 last = packet['sequence']
                 trial.readiness(True,t)
                 trial.observe(packet,t)

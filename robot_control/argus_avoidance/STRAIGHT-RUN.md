@@ -45,3 +45,18 @@ profile unchanged. No complete hardware qualification. Leave manual control
 stopped on failure until deliberate recovery. Next: inspect missing bins and
 require a bounded disarmed period of consecutive complete sweeps before trial;
 never ignore missing data during the run.
+
+### Disarmed readiness before qualification
+
+After the original stopped-identity check and C1 startup, wait at most
+three seconds for three adjacent, fresh revolutions with camera and USB
+available, at least 100 valid returns, and all 72 sectors populated.
+Missing sectors are counted for diagnosis. A repeat never advances the
+streak. A gap, stale data or an incomplete sweep breaks it; a reader
+fault, sequence reversal or USB loss aborts. No arm or drive requests
+during this wait. Complete does not mean clear.
+
+The last readiness sequence is the handoff boundary. The trial has a new
+replay and needs three new adjacent eligible sweeps. A gap across the
+boundary aborts. No startup grace during the trial. No change to the
+300 ms scan limit, 500 ms run cap, clearance tests or zero-output barrier.
